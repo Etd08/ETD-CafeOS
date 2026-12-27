@@ -2,8 +2,9 @@
 
 ## Works (tested with an in-memory fake database, not yet on real Firebase or in a browser)
 Super Admin: create cafe, list, change plan/expiry/status, add or deduct credits.
+Super Admin: per-cafe overview (customers, coupons, staff, credits, activity).
 Cafe Admin: latest 100 customers, add/remove staff (plan limit), basic stats.
-Customer: register (18+), welcome coupon (12 hours). Staff: verify and redeem.
+Customer: register, welcome coupon (12 hours). Staff: verify and redeem.
 
 ## Not built yet
 30-day and birthday coupons, WhatsApp, leaderboard, analytics, mini-games, visit entry without a coupon,
@@ -24,3 +25,14 @@ App Check, MFA, backups, edit/delete cafe, the blueprint's extra sub-routes.
 ## Local testing
 `npx firebase-tools emulators:start --project demo-cafeos` and serve this folder with
 `python -m http.server 5500`. On localhost the site uses the emulators (`config.js` projectId must be `demo-cafeos`).
+
+## Security notes and known limits (Milestone 1)
+- Roles: only Staff can verify or redeem. A cafe owner who serves at the counter needs a separate staff account.
+- No age restriction. India's DPDP children's consent duty is expected to apply from about May 2027. Get legal advice before then.
+- Phone numbers are not verified. Staff compare the last 4 digits at redemption; this is a weak check.
+- Anyone can learn whether a number is registered at a cafe (limited to 5 tries per number per hour).
+- IP limits can be bypassed by changing IP. No App Check, MFA or forced password change yet.
+- A disabled Super Admin or a changed role stays in the login token for up to 1 hour.
+- Audit logs cannot be written by browsers, but a project owner can edit them. Failed attempts are not logged.
+- Add a Firestore TTL policy on rateLimits.expireAt to delete old counters.
+- Real concurrency test: `cd functions && npm run test:emulator` (never run yet).
