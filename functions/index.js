@@ -225,6 +225,24 @@ exports.cafeOverview = onCall(async request => {
   return {cafe, customers: list(customers), coupons: list(coupons), staff: list(staff), credits: list(credits), logs: list(logs)};
 });
 
+exports.updateSettings = onCall(async request => {
+  const user = need(request, "cafeAdmin", "superAdmin");
+  const cafeId = ownCafe(user, request.data?.cafeId);
+  if (user.role === "cafeAdmin") await needActiveMember(user, cafeId);
+  const settings = {};
+  for (const [key, label] of [["minBill", "Minimum bill"], ["maxDiscount", "Maximum discount"]]) {
+    const value = Number(request.data?.[key] || 0); // 0 means no limit
+    if (!Number.isInteger(value) || value < 0 || value > 100000) fail("invalid-argument", `${label} must be a whole number from 0 to 100000`);
+    settings[key] = value;
+  }
+  await db.runTransaction(async tx => {
+    const cafe = await txActiveCafe(tx, cafeId);
+    tx.update(cafeRef(cafeId), {settings});
+    audit(tx, user, "changeSettings", cafeId, {before: cafe.settings || {}, after: settings});
+  });
+  return {settings};
+});
+
 exports.cafeInfo = onCall(async request => {
   const snap = await cafeRef(slugOf(request.data?.cafeId)).get();
   if (!L.isActive(snap.data(), Date.now())) return {active: false};
@@ -251,14 +269,15 @@ exports.registerCustomer = onCall(async request => {
     percent: L.welcomeDiscount(), createdAt: now, expiresAt: now + 12 * L.HOUR, status: "active"};
   const consent = d.consent === true;
   await db.runTransaction(async tx => {
-    await txActiveCafe(tx, cafeId);
+    const cafe = await txActiveCafe(tx, cafeId);
+    coupon.terms = {minBill: cafe.settings?.minBill || 0, maxDiscount: cafe.settings?.maxDiscount || 0};
     if ((await tx.get(phoneRef)).exists) fail("already-exists", "This number is already registered at this cafe");
     tx.create(phoneRef, {customerId: customer.id});
     tx.create(customer, {name, phone, dob: d.dob, createdAt: now, consent, consentAt: consent ? now : null, optedOut: false});
     tx.create(ref.collection("coupons").doc(code), coupon);
     audit(tx, {uid: "public", role: "customer"}, "issueWelcomeCoupon", cafeId, {customerId: customer.id, percent: coupon.percent});
   });
-  return {code, percent: coupon.percent, expiresAt: coupon.expiresAt};
+  return {code, percent: coupon.percent, expiresAt: coupon.expiresAt, terms: coupon.terms};
 });
 
 async function staffContext(request) {
@@ -280,19 +299,19 @@ exports.verifyCoupon = onCall(async request => {
   await liveCafe(user.cafeId);
   const coupon = (await ref.get()).data();
   usable(coupon);
-  return {customerName: coupon.customerName, phoneLast4: coupon.phoneLast4, percent: coupon.percent, expiresAt: coupon.expiresAt};
+  return {customerName: coupon.customerName, phoneLast4: coupon.phoneLast4, percent: coupon.percent, expiresAt: coupon.expiresAt, terms: coupon.terms || {}};
 });
 
 exports.redeemCoupon = onCall(async request => {
   const {user, ref} = await staffContext(request);
   return db.runTransaction(async tx => {
-    const cafe = await txActiveCafe(tx, user.cafeId);
+    await txActiveCafe(tx, user.cafeId);
     const member = (await tx.get(cafeRef(user.cafeId).collection("staff").doc(user.uid))).data();
     if (member?.active !== true) fail("permission-denied", "Account disabled");
     const coupon = (await tx.get(ref)).data();
     usable(coupon);
     let totals;
-    try { totals = L.bill(request.data.amount, coupon.percent, cafe.settings); }
+    try { totals = L.bill(request.data.amount, coupon.percent, coupon.terms); }
     catch (error) { fail("invalid-argument", error.message); }
     const now = Date.now();
     tx.update(ref, {status: "redeemed", redeemedAt: now, redeemedBy: user.uid, ...totals});

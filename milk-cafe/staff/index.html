@@ -16,14 +16,14 @@
 <form id="verify"><label>Coupon code<input name="code" required maxlength="10" autocapitalize="characters" autocomplete="off"></label><button>Check coupon</button></form>
 <form id="redeem" hidden><p id="found"></p><label>Bill amount (&#8377;)<input name="amount" type="number" min="1" step="0.01" required inputmode="decimal"></label><button>Redeem</button></form></div>
 </main>
-<script type="module">import {$, call, say, onSubmit, guard} from "../../assets/js/app.js";
+<script type="module">import {$, call, say, onSubmit, guard, termsText} from "../../assets/js/app.js";
 let code = "";
 guard(["staff"], async () => {});
 $("#verify input").addEventListener("input", () => { $("#redeem").hidden = true; });
 onSubmit("#verify", async d => {
   $("#redeem").hidden = true;
   const c = await call("verifyCoupon", d); code = d.code;
-  $("#found").textContent = c.customerName + " (phone ending " + c.phoneLast4 + "): " + c.percent + "% off. Ask the customer to confirm the number."; $("#redeem").hidden = false;
+  $("#found").textContent = c.customerName + " (phone ending " + c.phoneLast4 + "): " + c.percent + "% off. Ask the customer to confirm the number. " + termsText(c.terms); $("#redeem").hidden = false;
 });
 onSubmit("#redeem", async (d, form) => {
   const r = await call("redeemCoupon", {code, amount: d.amount});
