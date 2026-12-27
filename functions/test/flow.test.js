@@ -20,7 +20,7 @@ function col(path, filters = []) {
   return q;
 }
 const writer = () => ({set: (r, v) => docs.set(r.path, v), update: (r, v) => docs.set(r.path, {...docs.get(r.path), ...v}),
-  delete: r => docs.delete(r.path), get: r => r.get(), commit: async () => {}});
+  delete: r => docs.delete(r.path), create: (r, v) => { if (docs.has(r.path)) throw new Error("exists"); docs.set(r.path, v); }, get: r => r.get(), commit: async () => {}});
 const db = {collection: c => col(c), batch: writer,
   runTransaction: fn => { const run = lock.then(() => fn(writer())); lock = run.catch(() => {}); return run; }};
 const auth = {createUser: async ({email}) => { const uid = "u" + ++n; users.set(uid, {email}); return {uid}; },
@@ -51,12 +51,55 @@ test("full flow and access rules", async () => {
   const c = await run("registerCustomer", reg);
   await no(run("registerCustomer", reg), "already-exists");
   await run("registerCustomer", {...reg, cafeId: "tea-cafe"});
-  await no(as("verifyCoupon", {code: c.code}, "b@t.in"), "not-found");
+  await no(as("verifyCoupon", {code: c.code}, "b@t.in"), "permission-denied");
+  await as("createStaff", {email: "tea@t.in", password: "password1234"}, "b@t.in");
+  await no(as("verifyCoupon", {code: c.code}, "tea@t.in"), "not-found");
+  await no(as("redeemCoupon", {code: c.code, amount: 500}, "tea@t.in"), "not-found");
   const both = await Promise.allSettled([1, 2].map(() => as("redeemCoupon", {code: c.code, amount: 500}, "s1@t.in")));
   assert.equal(both.filter(r => r.status === "fulfilled").length, 1);
   assert.equal((await as("dashboard", {cafeId: "tea-cafe"}, "a@t.in")).cafe.name, "milk-cafe");
-  await no(run("updateCafe", {cafeId: "milk-cafe", creditChange: -1}, boss), "failed-precondition");
+  await no(run("updateCafe", {cafeId: "milk-cafe", creditChange: -1, requestId: "request-neg-0000001"}, boss), "failed-precondition");
   await run("updateCafe", {cafeId: "milk-cafe", suspended: true}, boss);
   await no(run("registerCustomer", {...reg, phone: "9876500000"}), "failed-precondition");
   assert.deepEqual(await run("cafeInfo", {cafeId: "milk-cafe"}), {active: false});
+});
+
+test("role separation", async () => {
+  await run("createCafe", {cafeId: "role-cafe", name: "R", plan: "main", expiresOn: "2099-01-01", email: "ra@t.in", password: "password1234"}, boss);
+  await as("createStaff", {email: "rs@t.in", password: "password1234"}, "ra@t.in");
+  const c = await run("registerCustomer", {cafeId: "role-cafe", name: "A", phone: "9000000001", dob: "2015-01-01"});
+  for (const name of ["verifyCoupon", "redeemCoupon"]) {
+    await no(as(name, {code: c.code, amount: 100}, "ra@t.in"), "permission-denied");
+    await no(run(name, {code: c.code, amount: 100}, boss), "permission-denied");
+    await no(run(name, {code: c.code, amount: 100}), "unauthenticated");
+  }
+  for (const name of ["dashboard", "createStaff", "removeStaff"]) await no(as(name, {cafeId: "role-cafe"}, "rs@t.in"), "permission-denied");
+  for (const email of ["rs@t.in", "ra@t.in"]) for (const name of ["createCafe", "listCafes", "updateCafe", "cafeOverview"])
+    await no(as(name, {cafeId: "role-cafe"}, email), "permission-denied");
+  assert.equal((await as("verifyCoupon", {code: c.code}, "rs@t.in")).phoneLast4, "0001");
+  const view = await run("cafeOverview", {cafeId: "role-cafe"}, boss);
+  assert.equal(view.customers.length, 1); assert.equal(view.coupons.length, 1); assert.equal(view.staff.length, 2);
+});
+
+test("removed staff is blocked even with an old token; actions are audited", async () => {
+  const [uid, u] = [...users].find(([, x]) => x.email === "rs@t.in");
+  const change = {cafeId: "role-cafe", creditChange: 100, requestId: "request-0000000001"};
+  await run("updateCafe", change, boss); await run("updateCafe", change, boss);
+  await run("updateCafe", {cafeId: "role-cafe", creditChange: -40, requestId: "request-0000000002"}, boss);
+  await run("updateCafe", {cafeId: "role-cafe", plan: "trial"}, boss);
+  assert.equal((await run("cafeOverview", {cafeId: "role-cafe"}, boss)).cafe.credits, 60);
+  await as("removeStaff", {staffId: uid}, "ra@t.in");
+  await no(run("verifyCoupon", {code: "0000000000"}, u.claims, uid), "permission-denied");
+  const actions = [...docs].filter(([k, v]) => k.startsWith("auditLogs/") && v.cafeId === "role-cafe").map(([, v]) => v.action);
+  for (const a of ["createCafe", "createStaff", "removeStaff", "addCredits", "deductCredits", "changeSubscription", "issueWelcomeCoupon", "viewCafe"])
+    assert(actions.includes(a), a);
+  assert.equal(actions.filter(a => a === "addCredits").length, 1);
+});
+
+test("shared Wi-Fi: 40 customers can register; one number cannot hammer", async () => {
+  await run("createCafe", {cafeId: "wifi-cafe", name: "W", plan: "trial", expiresOn: "2099-01-01", email: "w@t.in", password: "password1234"}, boss);
+  const reg = i => run("registerCustomer", {cafeId: "wifi-cafe", name: "A", phone: "9" + String(100000000 + i), dob: "2000-01-01"});
+  for (let i = 0; i < 40; i++) await reg(i);
+  for (let i = 0; i < 4; i++) await no(reg(0), "already-exists");
+  await no(reg(0), "resource-exhausted");
 });

@@ -1,0 +1,38 @@
+// Real concurrency test. Needs the Firebase emulators. Run from the project root:
+// npx firebase-tools emulators:exec --project demo-cafeos --only auth,functions,firestore "node --test functions/test/emulator/concurrency.js"
+const test = require("node:test"), assert = require("node:assert");
+const P = "demo-cafeos", FN = `http://127.0.0.1:5001/${P}/asia-south1/`, AUTH = "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/";
+const post = async (url, body, headers = {}) => (await fetch(url, {method: "POST", headers: {"content-type": "application/json", ...headers}, body: JSON.stringify(body)})).json();
+const call = (name, data, token) => post(FN + name, {data}, token ? {authorization: "Bearer " + token} : {});
+const ok = r => { assert(!r.error, JSON.stringify(r.error)); return r.result; };
+const login = async email => (await post(AUTH + "accounts:signInWithPassword?key=x", {email, password: "password1234", returnSecureToken: true})).idToken;
+const parallel = (count, fn) => Promise.all(Array.from({length: count}, (_, i) => fn(i)));
+const wins = results => results.filter(r => !r.error).length;
+
+test("concurrent operations", {timeout: 120000}, async () => {
+  const run = Date.now().toString(36), cafeId = "race-" + run;
+  const su = await post(AUTH + "accounts:signUp?key=x", {email: `su-${run}@test.in`, password: "password1234"});
+  await post(AUTH + `projects/${P}/accounts:update`, {localId: su.localId, customAttributes: '{"role":"superAdmin"}'}, {authorization: "Bearer owner"});
+  const boss = await login(`su-${run}@test.in`);
+  ok(await call("createCafe", {cafeId, name: "Race", plan: "trial", expiresOn: "2099-01-01", email: `a-${run}@test.in`, password: "password1234"}, boss));
+  const admin = await login(`a-${run}@test.in`);
+
+  const staff = await parallel(5, i => call("createStaff", {email: `s${i}-${run}@test.in`, password: "password1234"}, admin));
+  assert.equal(wins(staff), 2, "staff limit: " + JSON.stringify(staff));
+
+  const reg = phone => call("registerCustomer", {cafeId, name: "A", phone, dob: "2000-01-01"});
+  const same = await parallel(5, () => reg("9876543210"));
+  assert.equal(wins(same), 1, "duplicate registration: " + JSON.stringify(same));
+  const codes = (await parallel(8, i => reg("900000000" + i))).map(r => ok(r).code);
+  assert.equal(new Set(codes).size, 8);
+
+  const token = await login(`s${staff.findIndex(r => !r.error)}-${run}@test.in`);
+  const redeem = await parallel(5, () => call("redeemCoupon", {code: codes[0], amount: 500}, token));
+  assert.equal(wins(redeem), 1, "double redemption: " + JSON.stringify(redeem));
+
+  ok(await call("updateCafe", {cafeId, creditChange: 100, requestId: `add-${run}-0000000000`}, boss));
+  const off = await parallel(5, i => call("updateCafe", {cafeId, creditChange: -30, requestId: `off-${run}-000000000${i}`}, boss));
+  assert.equal(wins(off), 3, "deductions: " + JSON.stringify(off));
+  await parallel(5, () => call("updateCafe", {cafeId, creditChange: 50, requestId: `dup-${run}-0000000000`}, boss));
+  assert.equal(ok(await call("cafeOverview", {cafeId}, boss)).cafe.credits, 60);
+});

@@ -46,15 +46,23 @@ async function liveCafe(cafeId) {
   return snap.data();
 }
 const audit = (batch, user, action, cafeId, details = {}) =>
-  batch.set(db.collection("auditLogs").doc(), {by: user.uid, action, cafeId, details, at: Date.now()});
+  batch.set(db.collection("auditLogs").doc(), {by: user.uid, role: user.role, action, cafeId, details, at: Date.now()});
 
-async function rateLimit(key, limit) {
-  const ref = db.collection("rateLimits").doc(sha(key + Math.floor(Date.now() / L.HOUR)));
+// Fixed window counter. expireAt lets a Firestore TTL policy delete old counters.
+async function rateLimit(key, limit, windowMs = L.HOUR) {
+  const window = Math.floor(Date.now() / windowMs);
+  const ref = db.collection("rateLimits").doc(sha(`${key}:${window}`));
   await db.runTransaction(async tx => {
     const count = (await tx.get(ref)).data()?.count || 0;
-    if (count >= limit) fail("resource-exhausted", "Too many attempts. Try again later.");
-    tx.set(ref, {count: count + 1});
+    if (count >= limit) fail("resource-exhausted", "Too many attempts. Please wait a few minutes.");
+    tx.set(ref, {count: count + 1, expireAt: new Date((window + 2) * windowMs)});
   });
+}
+// Reads inside a transaction, so a suspension or removal cannot slip in between check and write.
+async function txActiveCafe(tx, cafeId) {
+  const cafe = (await tx.get(cafeRef(cafeId))).data();
+  if (!L.isActive(cafe, Date.now())) fail("failed-precondition", "This cafe is not active right now");
+  return cafe;
 }
 async function newAccount(data, claims) {
   const email = text(data.email, "Email", 100);
@@ -63,7 +71,8 @@ async function newAccount(data, claims) {
   let user;
   try { user = await getAuth().createUser({email, password}); }
   catch (error) { fail("invalid-argument", error.code === "auth/email-already-exists" ? "Email already in use" : "Invalid email or password"); }
-  await getAuth().setCustomUserClaims(user.uid, claims);
+  try { await getAuth().setCustomUserClaims(user.uid, claims); }
+  catch (error) { await getAuth().deleteUser(user.uid); throw error; }
   return {uid: user.uid, email};
 }
 
@@ -82,7 +91,7 @@ exports.createCafe = onCall(async request => {
   catch (error) { await cafeRef(cafeId).delete(); throw error; }
   const batch = db.batch();
   batch.set(cafeRef(cafeId).collection("staff").doc(admin.uid), {email: admin.email, role: "cafeAdmin", active: true});
-  audit(batch, user, "createCafe", cafeId, {plan: d.plan});
+  audit(batch, user, "createCafe", cafeId, {plan: d.plan, expiresAt, adminId: admin.uid});
   await batch.commit();
   return {cafeId};
 });
@@ -106,18 +115,28 @@ exports.updateCafe = onCall(async request => {
   }
   const delta = Number(d.creditChange || 0);
   if (!Number.isInteger(delta) || Math.abs(delta) > 1000000) fail("invalid-argument", "Credits must be a whole number");
+  // The same requestId is sent again on a retry, so credits are never applied twice.
+  const requestId = String(d.requestId || "");
+  if (delta && !/^[A-Za-z0-9-]{16,64}$/.test(requestId)) fail("invalid-argument", "Missing request ID");
+  if (!delta && !Object.keys(change).length) fail("invalid-argument", "Nothing to change");
   await db.runTransaction(async tx => {
     const cafe = (await tx.get(cafeRef(cafeId))).data();
     if (!cafe) fail("not-found", "Cafe not found");
+    const ledger = delta ? cafeRef(cafeId).collection("creditTransactions").doc(requestId) : null;
+    if (ledger && (await tx.get(ledger)).exists) return;
+    const update = {...change};
     if (delta) {
       const balance = cafe.credits + delta;
       if (balance < 0) fail("failed-precondition", "Balance cannot go below zero");
-      change.credits = balance;
-      tx.set(cafeRef(cafeId).collection("creditTransactions").doc(), {amount: delta, balance, by: user.uid, at: Date.now()});
+      update.credits = balance;
+      tx.create(ledger, {amount: delta, balance, by: user.uid, at: Date.now()});
+      audit(tx, user, delta > 0 ? "addCredits" : "deductCredits", cafeId, {amount: delta, balance});
     }
-    if (!Object.keys(change).length) fail("invalid-argument", "Nothing to change");
-    tx.update(cafeRef(cafeId), change);
-    audit(tx, user, "updateCafe", cafeId, change);
+    if (Object.keys(change).length) {
+      const before = Object.fromEntries(Object.keys(change).map(key => [key, cafe[key]]));
+      audit(tx, user, "changeSubscription", cafeId, {before, after: change});
+    }
+    tx.update(cafeRef(cafeId), update);
   });
   return {ok: true};
 });
@@ -127,23 +146,29 @@ exports.createStaff = onCall(async request => {
   const d = request.data || {};
   const cafeId = ownCafe(user, d.cafeId);
   if (user.role === "cafeAdmin") await needActiveMember(user, cafeId);
-  const cafe = await liveCafe(cafeId);
   const staff = cafeRef(cafeId).collection("staff");
-  // Reserve a slot inside a transaction so two requests cannot pass the limit together.
+  // Reserve a slot first. Writing to the cafe doc makes parallel requests conflict and retry.
   const slot = staff.doc();
   await db.runTransaction(async tx => {
+    const cafe = await txActiveCafe(tx, cafeId);
     const current = await tx.get(staff.where("role", "==", "staff"));
     if (current.size >= L.PLANS[cafe.plan].staffLimit) fail("resource-exhausted", "Staff limit reached for this plan");
     tx.set(slot, {role: "staff", active: false});
+    tx.update(cafeRef(cafeId), {staffChangedAt: Date.now()});
   });
   let account;
-  try { account = await newAccount(d, {role: "staff", cafeId}); }
-  catch (error) { await slot.delete(); throw error; }
-  const batch = db.batch();
-  batch.delete(slot);
-  batch.set(staff.doc(account.uid), {email: account.email, role: "staff", active: true});
-  audit(batch, user, "createStaff", cafeId, {staffId: account.uid});
-  await batch.commit();
+  try {
+    account = await newAccount(d, {role: "staff", cafeId});
+    const batch = db.batch();
+    batch.delete(slot);
+    batch.set(staff.doc(account.uid), {email: account.email, role: "staff", active: true});
+    audit(batch, user, "createStaff", cafeId, {staffId: account.uid});
+    await batch.commit();
+  } catch (error) {
+    if (account) await getAuth().deleteUser(account.uid);
+    await slot.delete();
+    throw error;
+  }
   return {ok: true};
 });
 
@@ -153,11 +178,13 @@ exports.removeStaff = onCall(async request => {
   if (user.role === "cafeAdmin") await needActiveMember(user, cafeId);
   const ref = cafeRef(cafeId).collection("staff").doc(text(request.data?.staffId, "Staff ID", 128));
   if ((await ref.get()).data()?.role !== "staff") fail("not-found", "Staff not found");
-  await getAuth().deleteUser(ref.id);
-  const batch = db.batch();
-  batch.delete(ref);
-  audit(batch, user, "removeStaff", cafeId, {staffId: ref.id});
-  await batch.commit();
+  const disable = db.batch();
+  disable.update(ref, {active: false});
+  audit(disable, user, "removeStaff", cafeId, {staffId: ref.id});
+  await disable.commit();
+  try { await getAuth().deleteUser(ref.id); }
+  catch (error) { if (error.code !== "auth/user-not-found") throw error; } // unfinished slot
+  await ref.delete();
   return {ok: true};
 });
 
@@ -176,6 +203,28 @@ exports.dashboard = onCall(async request => {
   return {cafe: cafe.data(), customers: list(customers), staff: list(staff), redeemed: redemptions.data().count};
 });
 
+exports.cafeOverview = onCall(async request => {
+  const user = need(request, "superAdmin");
+  const cafeId = slugOf(request.data?.cafeId);
+  const ref = cafeRef(cafeId);
+  const cafe = (await ref.get()).data();
+  if (!cafe) fail("not-found", "Cafe not found");
+  const latest = (query, field, limit = 100) => query.orderBy(field, "desc").limit(limit).get();
+  const [customers, coupons, staff, credits, logs] = await Promise.all([
+    latest(ref.collection("customers"), "createdAt"),
+    latest(ref.collection("coupons"), "createdAt"),
+    ref.collection("staff").get(),
+    latest(ref.collection("creditTransactions"), "at", 50),
+    latest(db.collection("auditLogs").where("cafeId", "==", cafeId), "at", 50)
+  ]);
+  const list = snap => snap.docs.map(doc => ({id: doc.id, ...doc.data()}));
+  // Viewing customer data is itself recorded.
+  const batch = db.batch();
+  audit(batch, user, "viewCafe", cafeId);
+  await batch.commit();
+  return {cafe, customers: list(customers), coupons: list(coupons), staff: list(staff), credits: list(credits), logs: list(logs)};
+});
+
 exports.cafeInfo = onCall(async request => {
   const snap = await cafeRef(slugOf(request.data?.cafeId)).get();
   if (!L.isActive(snap.data(), Date.now())) return {active: false};
@@ -185,39 +234,40 @@ exports.cafeInfo = onCall(async request => {
 exports.registerCustomer = onCall(async request => {
   const d = request.data || {};
   const cafeId = slugOf(d.cafeId);
-  await rateLimit(`register:${cafeId}:${request.rawRequest.ip}`, 30); // cafe Wi-Fi shares one IP
-  await liveCafe(cafeId);
   const name = text(d.name, "Name");
   const phone = L.normalisePhone(d.phone);
   if (!phone) fail("invalid-argument", "Enter a valid 10 digit Indian mobile number");
   const now = Date.now();
   const age = L.ageOn(d.dob, now);
-  if (age === null || age > 120) fail("invalid-argument", "Enter a valid date of birth");
-  if (age < 18) fail("failed-precondition", "Registration is for ages 18 and above");
+  if (age === null || age < 0 || age > 120) fail("invalid-argument", "Enter a valid date of birth");
+  // Cafe Wi-Fi shares one IP, so the IP limit only stops scripted bursts. The phone limit stops repeat tries.
+  await rateLimit(`register-ip:${cafeId}:${request.rawRequest.ip}`, 60, L.HOUR / 6);
+  await rateLimit(`register-phone:${cafeId}:${phone}`, 5);
   const ref = cafeRef(cafeId);
   const phoneRef = ref.collection("phoneIndex").doc(phone);
   const customer = ref.collection("customers").doc();
   const code = randomBytes(5).toString("hex").toUpperCase();
-  const coupon = {type: "welcome", customerId: customer.id, customerName: name, percent: L.welcomeDiscount(),
-    createdAt: now, expiresAt: now + 12 * L.HOUR, status: "active"};
+  const coupon = {type: "welcome", customerId: customer.id, customerName: name, phoneLast4: phone.slice(-4),
+    percent: L.welcomeDiscount(), createdAt: now, expiresAt: now + 12 * L.HOUR, status: "active"};
   const consent = d.consent === true;
   await db.runTransaction(async tx => {
+    await txActiveCafe(tx, cafeId);
     if ((await tx.get(phoneRef)).exists) fail("already-exists", "This number is already registered at this cafe");
-    tx.set(phoneRef, {customerId: customer.id});
-    tx.set(customer, {name, phone, dob: d.dob, createdAt: now, consent, consentAt: consent ? now : null, optedOut: false});
-    tx.set(ref.collection("coupons").doc(code), coupon);
+    tx.create(phoneRef, {customerId: customer.id});
+    tx.create(customer, {name, phone, dob: d.dob, createdAt: now, consent, consentAt: consent ? now : null, optedOut: false});
+    tx.create(ref.collection("coupons").doc(code), coupon);
+    audit(tx, {uid: "public", role: "customer"}, "issueWelcomeCoupon", cafeId, {customerId: customer.id, percent: coupon.percent});
   });
   return {code, percent: coupon.percent, expiresAt: coupon.expiresAt};
 });
 
 async function staffContext(request) {
-  const user = need(request, "staff", "cafeAdmin");
+  const user = need(request, "staff");
   await needActiveMember(user, user.cafeId);
   await rateLimit(`staff:${user.uid}`, 300);
-  const cafe = await liveCafe(user.cafeId);
   const code = String(request.data?.code || "").trim().toUpperCase();
   if (!/^[0-9A-F]{10}$/.test(code)) fail("invalid-argument", "Invalid coupon code");
-  return {user, cafe, ref: cafeRef(user.cafeId).collection("coupons").doc(code)};
+  return {user, ref: cafeRef(user.cafeId).collection("coupons").doc(code)};
 }
 function usable(coupon) {
   if (!coupon) fail("not-found", "Coupon not found");
@@ -226,15 +276,19 @@ function usable(coupon) {
 }
 
 exports.verifyCoupon = onCall(async request => {
-  const {ref} = await staffContext(request);
+  const {user, ref} = await staffContext(request);
+  await liveCafe(user.cafeId);
   const coupon = (await ref.get()).data();
   usable(coupon);
-  return {customerName: coupon.customerName, percent: coupon.percent, expiresAt: coupon.expiresAt};
+  return {customerName: coupon.customerName, phoneLast4: coupon.phoneLast4, percent: coupon.percent, expiresAt: coupon.expiresAt};
 });
 
 exports.redeemCoupon = onCall(async request => {
-  const {user, cafe, ref} = await staffContext(request);
+  const {user, ref} = await staffContext(request);
   return db.runTransaction(async tx => {
+    const cafe = await txActiveCafe(tx, user.cafeId);
+    const member = (await tx.get(cafeRef(user.cafeId).collection("staff").doc(user.uid))).data();
+    if (member?.active !== true) fail("permission-denied", "Account disabled");
     const coupon = (await tx.get(ref)).data();
     usable(coupon);
     let totals;
@@ -242,7 +296,8 @@ exports.redeemCoupon = onCall(async request => {
     catch (error) { fail("invalid-argument", error.message); }
     const now = Date.now();
     tx.update(ref, {status: "redeemed", redeemedAt: now, redeemedBy: user.uid, ...totals});
-    tx.set(cafeRef(user.cafeId).collection("visits").doc(), {customerId: coupon.customerId, staffId: user.uid, at: now});
+    tx.create(cafeRef(user.cafeId).collection("visits").doc(), {customerId: coupon.customerId, staffId: user.uid, at: now});
+    audit(tx, user, "redeemCoupon", user.cafeId, {couponId: ref.id, ...totals});
     return totals;
   });
 });

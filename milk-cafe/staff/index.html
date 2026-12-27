@@ -18,12 +18,12 @@
 </main>
 <script type="module">import {$, call, say, onSubmit, guard} from "../../assets/js/app.js";
 let code = "";
-guard(["staff", "cafeAdmin"], async () => {});
+guard(["staff"], async () => {});
 $("#verify input").addEventListener("input", () => { $("#redeem").hidden = true; });
 onSubmit("#verify", async d => {
   $("#redeem").hidden = true;
   const c = await call("verifyCoupon", d); code = d.code;
-  $("#found").textContent = c.customerName + ": " + c.percent + "% off"; $("#redeem").hidden = false;
+  $("#found").textContent = c.customerName + " (phone ending " + c.phoneLast4 + "): " + c.percent + "% off. Ask the customer to confirm the number."; $("#redeem").hidden = false;
 });
 onSubmit("#redeem", async (d, form) => {
   const r = await call("redeemCoupon", {code, amount: d.amount});
