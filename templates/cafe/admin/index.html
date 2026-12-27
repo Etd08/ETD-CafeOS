@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cafe Admin</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+</head>
+<body>
+<main>
+<h1>Cafe Admin</h1><p id="msg" role="status"></p>
+<form id="login" hidden><label>Email<input name="email" type="email" required autocomplete="username"></label>
+<label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Log in</button></form>
+<button id="logout" hidden>Log out</button>
+<div id="panel" hidden>
+<section><h2 id="name"></h2><p id="stats"></p></section>
+<section><h2>Staff</h2><div class="scroll"><table><tbody id="staff"></tbody></table></div>
+<form id="add"><label>Staff email<input name="email" type="email" required></label><label>Temporary password (10+ characters)<input name="password" type="password" minlength="10" required autocomplete="new-password"></label><button>Add staff</button></form></section>
+<section><h2>Latest 100 customers</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Phone</th><th>Birth date</th><th>WhatsApp consent</th></tr></thead><tbody id="customers"></tbody></table></div></section></div>
+</main>
+<script type="module">import {$, call, say, onSubmit, guard, rows, cafeId} from "../../assets/js/app.js";
+async function load() {
+  const d = await call("dashboard", {cafeId});
+  $("#name").textContent = d.cafe.name;
+  $("#stats").textContent = `Plan: ${d.cafe.plan} | Valid until ${new Date(d.cafe.expiresAt).toLocaleDateString("en-IN")} | Credits: ${d.cafe.credits} | Coupons redeemed: ${d.redeemed}`;
+  rows("#staff", d.staff.map(s => {
+    const button = document.createElement("button"); button.textContent = "Remove";
+    button.onclick = async () => {
+      if (!confirm("Remove " + s.email + "?")) return;
+      try { await call("removeStaff", {cafeId, staffId: s.id}); await load(); } catch (e) { say(e.message, true); }
+    };
+    return [s.email || "Pending", button];
+  }));
+  rows("#customers", d.customers.map(c => [c.name, c.phone, c.dob, c.consent ? "Yes" : "No"]));
+}
+guard(["cafeAdmin", "superAdmin"], load);
+onSubmit("#add", async (d, form) => { await call("createStaff", {...d, cafeId}); form.reset(); await load(); say("Staff added"); });</script>
+</body>
+</html>

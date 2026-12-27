@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Super Admin</title>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<main>
+<h1>Control room</h1><p id="msg" role="status"></p>
+<form id="login" hidden><label>Email<input name="email" type="email" required autocomplete="username"></label>
+<label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Log in</button></form>
+<button id="logout" hidden>Log out</button>
+<div id="panel" hidden>
+<section><h2>Cafes</h2><div class="scroll"><table><thead><tr><th>Cafe</th><th>Plan</th><th>Valid until</th><th>Credits</th><th>Status</th></tr></thead><tbody id="cafes"></tbody></table></div></section>
+<form id="create"><h2>Add cafe</h2><label>Cafe ID (in the URL)<input name="cafeId" required pattern="[a-z0-9][a-z0-9\-]{2,30}" placeholder="milk-cafe"></label>
+<label>Name<input name="name" required maxlength="60"></label><label>Plan<select name="plan"><option value="trial">Trial</option><option value="main">Main</option></select></label>
+<label>Expires on<input name="expiresOn" type="date" required></label><label>Cafe Admin email<input name="email" type="email" required></label>
+<label>Temporary password<input name="password" type="password" minlength="10" required autocomplete="new-password"></label><button>Create cafe</button></form>
+<form id="update"><h2>Change cafe</h2><label>Cafe ID<input name="cafeId" required></label>
+<label>New expiry date<input name="expiresOn" type="date"></label>
+<label>Plan<select name="plan"><option value="">No change</option><option value="trial">Trial</option><option value="main">Main</option></select></label>
+<label>Status<select name="status"><option value="">No change</option><option value="active">Active</option><option value="suspended">Suspended</option></select></label>
+<label>Add or deduct credits (use minus to deduct)<input name="creditChange" type="number" step="1"></label><button>Save</button></form></div>
+</main>
+<script type="module">import {$, call, say, onSubmit, guard, rows} from "../assets/js/app.js";
+async function load() {
+  const list = await call("listCafes");
+  rows("#cafes", list.map(c => [c.name + " (" + c.cafeId + ")", c.plan, new Date(c.expiresAt).toLocaleDateString("en-IN"), c.credits,
+    c.suspended ? "Suspended" : c.expiresAt > Date.now() ? "Active" : "Expired"]));
+}
+guard(["superAdmin"], load);
+onSubmit("#create", async (d, form) => { await call("createCafe", d); form.reset(); await load(); say("Cafe created. Now run: node scripts/new-cafe.js " + d.cafeId); });
+onSubmit("#update", async (d, form) => {
+  const change = {cafeId: d.cafeId, creditChange: Number(d.creditChange || 0)};
+  if (d.expiresOn) change.expiresOn = d.expiresOn;
+  if (d.plan) change.plan = d.plan;
+  if (d.status) change.suspended = d.status === "suspended";
+  await call("updateCafe", change); form.reset(); await load(); say("Saved");
+});</script>
+</body>
+</html>
