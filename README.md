@@ -44,3 +44,10 @@ Going live: follow `docs/GO-LIVE.md`.
 - Coupon limits (minimum bill, maximum discount), fixed on each coupon when issued.
 - Customer QR code with PNG download (assets/js/vendor/qrcode.js, qrcode-generator, MIT licence).
 - ETD_08 style theme.
+
+## 30-day loyalty coupon
+- Both plans. 5/7/10/15% at 50/25/20/5 odds, valid 48 hours. Daily job at 10:00 IST, or the Super Admin button.
+- No automatic messages. The customer sees it by opening the cafe page on the same phone and browser used to
+  register; Cafe Admin sees active ones with phone and consent. Clearing browser data loses that access.
+- Customers registered before this change get no loyalty coupon (they have no due date).
+- Local test: Emulator UI (port 4000) > Firestore > a customer > set nextLoyaltyAt to 1 > press the button.

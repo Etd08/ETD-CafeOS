@@ -16,3 +16,8 @@ test("bill", () => {
   assert.equal(L.bill(500, 10, {maxDiscount:20}).finalAmount, 480);
   assert.throws(() => L.bill(50, 10, {minBill:100})); assert.throws(() => L.bill(-1, 10));
 });
+test("loyalty discount distribution", () => {
+  const n = 100000, c = {5: 0, 7: 0, 10: 0, 15: 0};
+  for (let i = 0; i < n; i++) c[L.loyaltyDiscount()]++;
+  for (const [percent, share] of [[5,.5],[7,.25],[10,.2],[15,.05]]) assert(Math.abs(c[percent]/n - share) < 0.01);
+});

@@ -1,6 +1,7 @@
 "use strict";
 const {randomBytes, createHash} = require("node:crypto");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {setGlobalOptions} = require("firebase-functions/v2");
 const {initializeApp} = require("firebase-admin/app");
 const {getAuth} = require("firebase-admin/auth");
@@ -23,6 +24,7 @@ const slugOf = value => {
   if (!/^[a-z0-9][a-z0-9-]{2,30}$/.test(slug) || RESERVED.includes(slug)) fail("invalid-argument", "Invalid cafe ID");
   return slug;
 };
+const CYCLE = 30 * 24 * L.HOUR;
 const sha = value => createHash("sha256").update(value).digest("hex");
 const cafeRef = id => db.collection("cafes").doc(id);
 
@@ -200,7 +202,14 @@ exports.dashboard = onCall(async request => {
     ref.collection("coupons").where("status", "==", "redeemed").count().get()
   ]);
   const list = snap => snap.docs.map(doc => ({id: doc.id, ...doc.data()}));
-  return {cafe: cafe.data(), customers: list(customers), staff: list(staff), redeemed: redemptions.data().count};
+  const active = await ref.collection("coupons").where("type", "==", "loyalty").where("status", "==", "active").get();
+  const loyalty = await Promise.all(list(active).filter(c => c.expiresAt > Date.now()).map(async c => {
+    const customer = (await ref.collection("customers").doc(c.customerId).get()).data();
+    return {code: c.id, name: c.customerName, percent: c.percent, expiresAt: c.expiresAt, phone: customer?.phone, consent: !!customer?.consent && !customer?.optedOut};
+  }));
+  // Login token hashes never leave the server.
+  const safe = list(customers).map(({tokenHash, ...rest}) => rest);
+  return {cafe: cafe.data(), customers: safe, staff: list(staff), redeemed: redemptions.data().count, loyalty};
 });
 
 exports.cafeOverview = onCall(async request => {
@@ -222,7 +231,7 @@ exports.cafeOverview = onCall(async request => {
   const batch = db.batch();
   audit(batch, user, "viewCafe", cafeId);
   await batch.commit();
-  return {cafe, customers: list(customers), coupons: list(coupons), staff: list(staff), credits: list(credits), logs: list(logs)};
+  return {cafe, customers: list(customers).map(({tokenHash, ...rest}) => rest), coupons: list(coupons), staff: list(staff), credits: list(credits), logs: list(logs)};
 });
 
 exports.updateSettings = onCall(async request => {
@@ -268,16 +277,82 @@ exports.registerCustomer = onCall(async request => {
   const coupon = {type: "welcome", customerId: customer.id, customerName: name, phoneLast4: phone.slice(-4),
     percent: L.welcomeDiscount(), createdAt: now, expiresAt: now + 12 * L.HOUR, status: "active"};
   const consent = d.consent === true;
+  const token = randomBytes(24).toString("hex"); // lets this device see its own coupons later
   await db.runTransaction(async tx => {
     const cafe = await txActiveCafe(tx, cafeId);
     coupon.terms = {minBill: cafe.settings?.minBill || 0, maxDiscount: cafe.settings?.maxDiscount || 0};
     if ((await tx.get(phoneRef)).exists) fail("already-exists", "This number is already registered at this cafe");
     tx.create(phoneRef, {customerId: customer.id});
-    tx.create(customer, {name, phone, dob: d.dob, createdAt: now, consent, consentAt: consent ? now : null, optedOut: false});
+    tx.create(customer, {name, phone, dob: d.dob, createdAt: now, consent, consentAt: consent ? now : null, optedOut: false,
+      tokenHash: sha(token), nextLoyaltyAt: now + CYCLE});
     tx.create(ref.collection("coupons").doc(code), coupon);
     audit(tx, {uid: "public", role: "customer"}, "issueWelcomeCoupon", cafeId, {customerId: customer.id, percent: coupon.percent});
   });
-  return {code, percent: coupon.percent, expiresAt: coupon.expiresAt, terms: coupon.terms};
+  return {code, percent: coupon.percent, expiresAt: coupon.expiresAt, terms: coupon.terms, customerId: customer.id, token};
+});
+
+// Issues at most one coupon per due date: the customer's next date moves in the same transaction.
+async function issueLoyalty(cafeId, customerId) {
+  const ref = cafeRef(cafeId);
+  const customerRef = ref.collection("customers").doc(customerId);
+  const code = randomBytes(5).toString("hex").toUpperCase();
+  return db.runTransaction(async tx => {
+    const cafe = (await tx.get(cafeRef(cafeId))).data();
+    const customer = (await tx.get(customerRef)).data();
+    const now = Date.now();
+    if (!L.isActive(cafe, now) || !customer || !(customer.nextLoyaltyAt <= now)) return false;
+    const next = customer.nextLoyaltyAt + CYCLE;
+    const percent = L.loyaltyDiscount();
+    tx.create(ref.collection("coupons").doc(code), {type: "loyalty", customerId, customerName: customer.name,
+      phoneLast4: customer.phone.slice(-4), percent, createdAt: now, expiresAt: now + 48 * L.HOUR, status: "active",
+      terms: {minBill: cafe.settings?.minBill || 0, maxDiscount: cafe.settings?.maxDiscount || 0}, messageStatus: "not_sent"});
+    tx.update(customerRef, {nextLoyaltyAt: next > now ? next : now + CYCLE}); // no backlog of old coupons
+    audit(tx, {uid: "system", role: "system"}, "issueLoyaltyCoupon", cafeId, {customerId, percent});
+    return true;
+  });
+}
+async function issueDueCoupons() {
+  const cafes = await db.collection("cafes").get();
+  let issued = 0, failed = 0;
+  for (const cafe of cafes.docs) {
+    if (!L.isActive(cafe.data(), Date.now())) continue;
+    for (;;) {
+      const due = await cafeRef(cafe.id).collection("customers").where("nextLoyaltyAt", "<=", Date.now()).limit(200).get();
+      let progress = 0;
+      for (const customer of due.docs) {
+        try { if (await issueLoyalty(cafe.id, customer.id)) progress++; }
+        catch (error) { failed++; console.error("loyalty", cafe.id, customer.id, error.message); }
+      }
+      issued += progress;
+      if (due.docs.length < 200 || !progress) break;
+    }
+  }
+  return {issued, failed};
+}
+exports.dailyLoyalty = onSchedule({schedule: "every day 10:00", timeZone: "Asia/Kolkata", timeoutSeconds: 540}, async () => { await issueDueCoupons(); });
+exports.runLoyalty = onCall(async request => {
+  const user = need(request, "superAdmin");
+  const result = await issueDueCoupons();
+  const batch = db.batch();
+  audit(batch, user, "runLoyalty", null, result);
+  await batch.commit();
+  return result;
+});
+
+exports.myCoupons = onCall(async request => {
+  const cafeId = slugOf(request.data?.cafeId);
+  await rateLimit(`mine:${cafeId}:${request.rawRequest.ip}`, 200, L.HOUR / 6);
+  await liveCafe(cafeId);
+  const customerId = String(request.data?.customerId || "");
+  const token = String(request.data?.token || "");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(customerId) || !/^[0-9a-f]{48}$/.test(token)) fail("permission-denied", "Not allowed");
+  const customer = (await cafeRef(cafeId).collection("customers").doc(customerId).get()).data();
+  if (!customer || customer.tokenHash !== sha(token)) fail("permission-denied", "Not allowed");
+  const snap = await cafeRef(cafeId).collection("coupons").where("customerId", "==", customerId).get();
+  const coupons = snap.docs.map(doc => ({code: doc.id, ...doc.data()}))
+    .filter(c => c.status === "active" && c.expiresAt > Date.now())
+    .map(c => ({code: c.code, type: c.type, percent: c.percent, expiresAt: c.expiresAt, terms: c.terms || {}}));
+  return {coupons, nextLoyaltyAt: customer.nextLoyaltyAt || null};
 });
 
 async function staffContext(request) {
