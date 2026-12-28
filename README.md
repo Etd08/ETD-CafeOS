@@ -58,3 +58,11 @@ Going live: follow `docs/GO-LIVE.md`.
 - Only customers registered at least 30 days earlier qualify, because the birth date is self-declared.
 - Local test: in the Emulator UI set the customer's createdAt to 1 (number), then run the job.
 - A customer who registers on their birthday after the 10:00 job does not get it unless the job is run again that day.
+
+## Visits and analytics
+- One verified visit per customer per IST day, from a redemption or from staff entering the phone number.
+- Main plan: returning % (more than one visit, out of all registered customers) and top 5 for the calendar
+  week (from Monday), month and year. The public page shows only "First L." and counts, cached 5 minutes.
+- Staff are trusted to record only real visits; entries are in the audit log.
+- Analytics reads all visits of a cafe each time. Fine for a pilot, needs stored counters at larger scale.
+- `npm.cmd run test:emulator` runs the emulator test in one command.

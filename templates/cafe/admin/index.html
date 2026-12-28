@@ -14,6 +14,7 @@
 <button id="logout" hidden>Log out</button>
 <div id="panel" hidden>
 <section><h2 id="name"></h2><p id="stats"></p></section>
+<section id="analytics" hidden><h2>Returning customers</h2><p id="returning"></p><div id="leaders"></div></section>
 <section><h2>Active 30-day and birthday coupons</h2><p>No message is sent automatically. Message only customers marked "Yes".</p>
 <div class="scroll"><table><thead><tr><th>Type</th><th>Name</th><th>Phone</th><th>Code</th><th>Off</th><th>Valid until</th><th>Consent</th></tr></thead><tbody id="automatic"></tbody></table></div></section>
 <section><h2>Coupon limits</h2><p>0 means no limit. Changes apply to new coupons only.</p>
@@ -27,7 +28,7 @@
 <section><h2>Latest 100 customers</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Phone</th><th>Birth date</th><th>WhatsApp consent</th></tr></thead><tbody id="customers"></tbody></table></div></section></div>
 </main>
 <script src="../../assets/js/vendor/qrcode.js"></script>
-<script type="module">import {$, call, say, onSubmit, guard, rows, cafeId} from "../../assets/js/app.js";
+<script type="module">import {$, call, say, onSubmit, guard, rows, cafeId, showLeaders} from "../../assets/js/app.js";
 function drawQr() {
   const url = new URL("../", location.href).href;
   const qr = window.qrcode(0, "M"); qr.addData(url); qr.make();
@@ -50,6 +51,12 @@ async function load() {
   $("#stats").textContent = `Plan: ${d.cafe.plan} | Valid until ${new Date(d.cafe.expiresAt).toLocaleDateString("en-IN")} | Credits: ${d.cafe.credits} | Coupons redeemed: ${d.redeemed}`;
   for (const key of ["minBill", "maxDiscount"]) $("#settings")[key].value = d.cafe.settings?.[key] || 0;
   drawQr();
+  const stats = await call("analytics", {cafeId});
+  $("#analytics").hidden = !stats.available;
+  if (stats.available) {
+    $("#returning").textContent = `${stats.percent}% (${stats.returning} of ${stats.total} registered customers have visited more than once)`;
+    showLeaders("#leaders", stats);
+  }
   rows("#automatic", d.automatic.map(c => [c.type === "birthday" ? "Birthday" : "30-day", c.name, c.phone || "", c.code, c.percent + "%", new Date(c.expiresAt).toLocaleString("en-IN"), c.consent ? "Yes" : "No"]));
   rows("#staff", d.staff.map(s => {
     const button = document.createElement("button"); button.textContent = "Remove";

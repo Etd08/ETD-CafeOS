@@ -93,3 +93,14 @@ export function rows(target, items) {
     return tr;
   }));
 }
+
+// Customer of the Week, Month and Year as three short lists.
+export function showLeaders(target, data) {
+  $(target).replaceChildren(...[["week", "This week"], ["month", "This month"], ["year", "This year"]].flatMap(([key, title]) => {
+    const heading = document.createElement("h3"); heading.textContent = title;
+    const list = document.createElement("ol");
+    for (const c of data[key]) { const li = document.createElement("li"); li.textContent = `${c.name} - ${c.visits} visit${c.visits > 1 ? "s" : ""}`; list.append(li); }
+    if (!data[key].length) { const li = document.createElement("li"); li.textContent = "No visits yet"; list.append(li); }
+    return [heading, list];
+  }));
+}
