@@ -255,7 +255,7 @@ exports.updateSettings = onCall(async request => {
 exports.cafeInfo = onCall(async request => {
   const snap = await cafeRef(slugOf(request.data?.cafeId)).get();
   if (!L.isActive(snap.data(), Date.now())) return {active: false};
-  return {active: true, name: snap.data().name};
+  return {active: true, name: snap.data().name, games: snap.data().plan === "main"};
 });
 
 exports.registerCustomer = onCall(async request => {
