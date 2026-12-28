@@ -12,7 +12,7 @@ function doc(path) {
 function col(path, filters = []) {
   const get = async () => {
     const list = [...docs.keys()].filter(k => k.startsWith(path + "/") && !k.slice(path.length + 1).includes("/"))
-      .filter(k => filters.every(([f, op, v]) => op === "<=" ? docs.get(k)[f] <= v : docs.get(k)[f] === v)).map(snapOf);
+      .filter(k => filters.every(([f, op, v]) => op === "<=" ? docs.get(k)[f] <= v : op === ">=" ? docs.get(k)[f] >= v : docs.get(k)[f] === v)).map(snapOf);
     return {docs: list, size: list.length};
   };
   const q = {get, doc: id => doc(`${path}/${id || "id" + ++n}`), where: (f, op, v) => col(path, [...filters, [f, op, v]]),
@@ -159,6 +159,30 @@ test("birthday coupon: main plan, 30 days old, once a year", async () => {
   assert.equal(count("bday-trial"), 0);
   const mine = await run("myCoupons", {cafeId: "bday-main", customerId: main.customerId, token: main.token});
   assert([20, 22, 25].includes(mine.coupons.find(c => c.type === "birthday").percent));
+});
+
+test("visits once a day; analytics and leaderboard", async () => {
+  await run("createCafe", {cafeId: "visit-cafe", name: "V", plan: "main", expiresOn: "2099-01-01", email: "v@t.in", password: "password1234"}, boss);
+  await as("createStaff", {email: "vs@t.in", password: "password1234"}, "v@t.in");
+  const reg = (name, phone) => run("registerCustomer", {cafeId: "visit-cafe", name, phone, dob: "2000-01-01"});
+  const a = await reg("Rahul Sharma", "9000000061"); await reg("Priya", "9000000062");
+  await no(as("recordVisit", {phone: "9000000061"}, "v@t.in"), "permission-denied");
+  await no(as("recordVisit", {phone: "9000000099"}, "vs@t.in"), "not-found");
+  const both = await Promise.all([1, 2].map(() => as("recordVisit", {phone: "9000000061"}, "vs@t.in")));
+  assert.equal(both.filter(r => r.counted).length, 1);
+  await as("redeemCoupon", {code: a.code, amount: 300}, "vs@t.in"); // same day: no second visit
+  const visits = () => [...docs].filter(([k]) => k.startsWith("cafes/visit-cafe/visits/"));
+  assert.equal(visits().length, 1);
+  docs.set("cafes/visit-cafe/visits/older", {customerId: a.customerId, at: Date.now() - 400 * 24 * 3600000});
+  const stats = await as("analytics", {}, "v@t.in");
+  assert.deepEqual([stats.total, stats.returning, stats.percent], [2, 1, 50]);
+  assert.deepEqual(stats.year, [{name: "Rahul S.", visits: 1}]);
+  const board = await run("leaderboard", {cafeId: "visit-cafe"});
+  assert.deepEqual(board.week, [{name: "Rahul S.", visits: 1}]);
+  assert(!JSON.stringify(board).includes("9000000061"));
+  await no(as("analytics", {}, "vs@t.in"), "permission-denied");
+  await run("updateCafe", {cafeId: "visit-cafe", plan: "trial"}, boss);
+  assert.deepEqual(await as("analytics", {}, "v@t.in"), {available: false});
 });
 
 test("shared Wi-Fi: 40 customers can register; one number cannot hammer", async () => {

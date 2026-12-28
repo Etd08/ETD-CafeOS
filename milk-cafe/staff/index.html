@@ -14,12 +14,17 @@
 <button id="logout" hidden>Log out</button>
 <div id="panel" hidden>
 <form id="verify"><label>Coupon code<input name="code" required maxlength="10" autocapitalize="characters" autocomplete="off"></label><button>Check coupon</button></form>
-<form id="redeem" hidden><p id="found"></p><label>Bill amount (&#8377;)<input name="amount" type="number" min="1" step="0.01" required inputmode="decimal"></label><button>Redeem</button></form></div>
+<form id="redeem" hidden><p id="found"></p><label>Bill amount (&#8377;)<input name="amount" type="number" min="1" step="0.01" required inputmode="decimal"></label><button>Redeem</button></form>
+<form id="visit"><h2>Visit without a coupon</h2><label>Customer mobile number<input name="phone" type="tel" required autocomplete="off"></label><button>Record visit</button></form></div>
 </main>
 <script type="module">import {$, call, say, onSubmit, guard, termsText} from "../../assets/js/app.js";
 let code = "";
 guard(["staff"], async () => {});
 $("#verify input").addEventListener("input", () => { $("#redeem").hidden = true; });
+onSubmit("#visit", async (d, form) => {
+  const r = await call("recordVisit", d); form.reset();
+  say(r.counted ? "Visit recorded for " + r.name : r.name + "'s visit is already counted for today");
+});
 onSubmit("#verify", async d => {
   $("#redeem").hidden = true;
   const c = await call("verifyCoupon", d); code = d.code;

@@ -385,6 +385,29 @@ exports.myCoupons = onCall(async request => {
   return {coupons, nextLoyaltyAt: customer.nextLoyaltyAt || null};
 });
 
+const visitRef = (cafeId, customerId, at) => cafeRef(cafeId).collection("visits").doc(`${customerId}_${L.periods(at).day}`);
+
+exports.recordVisit = onCall(async request => {
+  const user = need(request, "staff");
+  await needActiveMember(user, user.cafeId);
+  await rateLimit(`staff:${user.uid}`, 300);
+  const phone = L.normalisePhone(request.data?.phone);
+  if (!phone) fail("invalid-argument", "Enter a valid 10 digit mobile number");
+  const ref = cafeRef(user.cafeId);
+  return db.runTransaction(async tx => {
+    await txActiveCafe(tx, user.cafeId);
+    const found = (await tx.get(ref.collection("phoneIndex").doc(phone))).data();
+    if (!found) fail("not-found", "This number is not registered at this cafe");
+    const now = Date.now();
+    const visit = visitRef(user.cafeId, found.customerId, now);
+    const name = L.publicName((await tx.get(ref.collection("customers").doc(found.customerId))).data()?.name);
+    if ((await tx.get(visit)).exists) return {name, counted: false};
+    tx.create(visit, {customerId: found.customerId, staffId: user.uid, at: now});
+    audit(tx, user, "recordVisit", user.cafeId, {customerId: found.customerId});
+    return {name, counted: true};
+  });
+});
+
 async function staffContext(request) {
   const user = need(request, "staff");
   await needActiveMember(user, user.cafeId);
@@ -419,9 +442,55 @@ exports.redeemCoupon = onCall(async request => {
     try { totals = L.bill(request.data.amount, coupon.percent, coupon.terms); }
     catch (error) { fail("invalid-argument", error.message); }
     const now = Date.now();
+    const visit = visitRef(user.cafeId, coupon.customerId, now);
+    const visited = (await tx.get(visit)).exists; // all reads must come before writes
     tx.update(ref, {status: "redeemed", redeemedAt: now, redeemedBy: user.uid, ...totals});
-    tx.create(cafeRef(user.cafeId).collection("visits").doc(), {customerId: coupon.customerId, staffId: user.uid, at: now});
+    if (!visited) tx.create(visit, {customerId: coupon.customerId, staffId: user.uid, at: now});
     audit(tx, user, "redeemCoupon", user.cafeId, {couponId: ref.id, ...totals});
     return totals;
   });
+});
+
+// Turns ranked totals into names. Only "First L." and a count, never phone numbers or IDs.
+async function leaders(cafeId, visits) {
+  const starts = L.periods(Date.now());
+  const out = {};
+  for (const period of ["week", "month", "year"]) {
+    out[period] = await Promise.all(L.ranking(visits, starts[period]).map(async t => ({
+      name: L.publicName((await cafeRef(cafeId).collection("customers").doc(t.customerId).get()).data()?.name), visits: t.visits})));
+  }
+  return out;
+}
+const visitsOf = async query => (await query.get()).docs.map(doc => doc.data());
+const boards = new Map(); // short cache so page views do not re-read every visit
+
+exports.leaderboard = onCall(async request => {
+  const cafeId = slugOf(request.data?.cafeId);
+  await rateLimit(`board:${cafeId}:${request.rawRequest.ip}`, 100, L.HOUR / 6);
+  const cafe = await liveCafe(cafeId);
+  if (cafe.plan !== "main") return {available: false};
+  const hit = boards.get(cafeId);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const since = Date.parse(L.periods(Date.now()).week < L.periods(Date.now()).year
+    ? L.periods(Date.now()).week : L.periods(Date.now()).year); // a week can start in the previous year
+  const visits = await visitsOf(cafeRef(cafeId).collection("visits").where("at", ">=", since - 6 * L.HOUR));
+  const value = {available: true, ...await leaders(cafeId, visits)};
+  boards.set(cafeId, {value, until: Date.now() + 5 * 60000});
+  return value;
+});
+
+exports.analytics = onCall(async request => {
+  const user = need(request, "cafeAdmin", "superAdmin");
+  const cafeId = ownCafe(user, request.data?.cafeId);
+  if (user.role === "cafeAdmin") await needActiveMember(user, cafeId);
+  const ref = cafeRef(cafeId);
+  const cafe = (await ref.get()).data();
+  if (!cafe) fail("not-found", "Cafe not found");
+  if (cafe.plan !== "main") return {available: false};
+  const [visits, customers] = await Promise.all([visitsOf(ref.collection("visits")), ref.collection("customers").count().get()]);
+  const perCustomer = new Map();
+  for (const v of visits) perCustomer.set(v.customerId, (perCustomer.get(v.customerId) || 0) + 1);
+  const total = customers.data().count;
+  const returning = [...perCustomer.values()].filter(n => n > 1).length;
+  return {available: true, total, returning, percent: total ? Math.round(returning * 1000 / total) / 10 : 0, ...await leaders(cafeId, visits)};
 });

@@ -37,6 +37,28 @@ function birthdaysToday(now) {
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   return {year, days: md === "02-28" && !leap ? [md, "02-29"] : [md]};
 }
+// IST calendar day, and the first day of the current week (Monday), month and year.
+function periods(now) {
+  const d = new Date(now + 5.5 * HOUR);
+  const day = d.toISOString().slice(0, 10);
+  const monday = new Date(Date.parse(day) - ((d.getUTCDay() + 6) % 7) * 24 * HOUR).toISOString().slice(0, 10);
+  return {day, week: monday, month: day.slice(0, 7) + "-01", year: day.slice(0, 4) + "-01-01"};
+}
+function publicName(name) {
+  const words = String(name || "").trim().split(/\s+/);
+  return words.length > 1 ? `${words[0]} ${[...words.at(-1)][0].toUpperCase()}.` : words[0];
+}
+// Most visits first; on a tie, whoever reached that number earlier.
+function ranking(visits, from, top = 5) {
+  const totals = new Map();
+  for (const v of visits) {
+    if (periods(v.at).day < from) continue;
+    const t = totals.get(v.customerId) || {customerId: v.customerId, visits: 0, last: 0};
+    t.visits++; t.last = Math.max(t.last, v.at);
+    totals.set(v.customerId, t);
+  }
+  return [...totals.values()].sort((a, b) => b.visits - a.visits || a.last - b.last).slice(0, top);
+}
 function normalisePhone(input) {
   const digits = String(input || "").replace(/[\s\-+()]/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
   return /^[6-9]\d{9}$/.test(digits) ? digits : null;
@@ -61,4 +83,4 @@ function bill(amount, percent, settings = {}) {
   if (settings.maxDiscount) off = Math.min(off, settings.maxDiscount * 100);
   return {billAmount: paise/100, discountAmount: off/100, finalAmount: (paise-off)/100};
 }
-module.exports = {HOUR, PLANS, welcomeDiscount, loyaltyDiscount, birthdayDiscount, birthdaysToday, normalisePhone, ageOn, isActive, bill};
+module.exports = {HOUR, PLANS, welcomeDiscount, loyaltyDiscount, birthdayDiscount, birthdaysToday, periods, publicName, ranking, normalisePhone, ageOn, isActive, bill};

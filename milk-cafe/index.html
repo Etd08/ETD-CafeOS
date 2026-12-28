@@ -17,8 +17,9 @@
 <button>Get my coupon</button></form>
 <section id="coupon" hidden><h2 id="percent"></h2><p>Show this code to the staff:</p><p class="code" id="code"></p><p id="until"></p><p id="terms"></p></section>
 <p id="next" hidden></p>
+<section id="board" hidden><h2>Top visitors</h2><div id="leaders"></div></section>
 </main>
-<script type="module">import {$, call, say, onSubmit, cafeId, termsText} from "../assets/js/app.js";
+<script type="module">import {$, call, say, onSubmit, cafeId, termsText, showLeaders} from "../assets/js/app.js";
 const key = "coupon:" + cafeId, meKey = "me:" + cafeId;
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -56,6 +57,11 @@ try {
     } else if (!me && saved?.expiresAt > Date.now()) show(saved);
     else $("#register").hidden = false;
   }
-} catch (error) { $("#name").textContent = "Unavailable"; say(error.message, true); }</script>
+} catch (error) { $("#name").textContent = "Unavailable"; say(error.message, true); }
+// Extra section: if it fails, registration and coupons must still work.
+call("leaderboard", {cafeId}).then(board => {
+  if (!board.available || !board.year.length) return;
+  showLeaders("#leaders", board); $("#board").hidden = false;
+}).catch(() => {});</script>
 </body>
 </html>
