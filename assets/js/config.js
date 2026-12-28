@@ -1,3 +1,4 @@
-// Paste your Firebase web config (Project settings > Your apps). This is public, not a secret.
-export const firebaseConfig = {apiKey: "demo-key", authDomain: "demo-cafeos.firebaseapp.com", projectId: "demo-cafeos", appId: "demo"};
+// Before going live, paste your Firebase web config below (Project settings > Your apps).
+// It is public, not a secret. localhost always uses the emulators, so local testing keeps working.
+export const liveConfig = null; // example: {apiKey: "...", authDomain: "...", projectId: "...", appId: "..."}
 export const CONTACT = "Contact number coming soon";

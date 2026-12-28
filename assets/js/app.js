@@ -1,13 +1,18 @@
-import {firebaseConfig} from "./config.js";
+import {liveConfig} from "./config.js";
 const V = "https://www.gstatic.com/firebasejs/11.0.2/";
 const {initializeApp} = await import(V + "firebase-app.js");
 const A = await import(V + "firebase-auth.js");
 const F = await import(V + "firebase-functions.js");
 
-const app = initializeApp(firebaseConfig);
+const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
+if (!isLocal && !liveConfig) {
+  document.querySelector("#msg").textContent = "This site is not set up yet.";
+  throw new Error("Paste your Firebase web config into assets/js/config.js");
+}
+const app = initializeApp(isLocal ? {apiKey: "demo-key", authDomain: "demo-cafeos.firebaseapp.com", projectId: "demo-cafeos", appId: "demo"} : liveConfig);
 const auth = A.getAuth(app);
 const functions = F.getFunctions(app, "asia-south1");
-if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+if (isLocal) {
   A.connectAuthEmulator(auth, "http://127.0.0.1:9099");
   F.connectFunctionsEmulator(functions, "127.0.0.1", 5001);
 }

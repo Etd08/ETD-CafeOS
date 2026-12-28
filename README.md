@@ -14,7 +14,7 @@ App Check, MFA, backups, edit/delete cafe, the blueprint's extra sub-routes.
 ## Setup
 1. Create a Firebase project. Enable Authentication (Email/Password) and Firestore (asia-south1).
 2. In Authentication settings, turn OFF "Enable create (sign-up)".
-3. Paste the web config into `assets/js/config.js`.
+3. Paste the web config into `liveConfig` in `assets/js/config.js`.
 4. `cd functions && npm install && npm test`
 5. `npx firebase-tools login`, then `npx firebase-tools deploy --project YOUR_ID` (needs Blaze plan).
 6. Create your own user in the Firebase console, then from `functions`:
@@ -24,7 +24,8 @@ App Check, MFA, backups, edit/delete cafe, the blueprint's extra sub-routes.
 
 ## Local testing
 `npx firebase-tools emulators:start --project demo-cafeos` and serve this folder with
-`python -m http.server 5500`. On localhost the site uses the emulators (`config.js` projectId must be `demo-cafeos`).
+`python -m http.server 5500`. On localhost the site uses the emulators (it always uses the `demo-cafeos` project).
+Going live: follow `docs/GO-LIVE.md`.
 
 ## Security notes and known limits (Milestone 1)
 - Roles: only Staff can verify or redeem. A cafe owner who serves at the counter needs a separate staff account.
