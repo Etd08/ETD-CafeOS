@@ -15,11 +15,16 @@
 <div id="panel" hidden>
 <form id="verify"><label>Coupon code<input name="code" required maxlength="10" autocapitalize="characters" autocomplete="off"></label><button>Check coupon</button></form>
 <form id="redeem" hidden><p id="found"></p><label>Bill amount (&#8377;)<input name="amount" type="number" min="1" step="0.01" required inputmode="decimal"></label><button>Redeem</button></form>
-<form id="visit"><h2>Visit without a coupon</h2><label>Customer mobile number<input name="phone" type="tel" required autocomplete="off"></label><button>Record visit</button></form></div>
+<form id="visit"><h2>Visit without a coupon</h2><label>Customer mobile number<input name="phone" type="tel" required autocomplete="off"></label><button>Record visit</button></form>
+<section><h2>Your last 50 redemptions</h2><div class="scroll"><table><thead><tr><th>When</th><th>Customer</th><th>Off</th><th>Bill</th><th>Discount</th><th>Collected</th></tr></thead><tbody id="history"></tbody></table></div></section></div>
 </main>
-<script type="module">import {$, call, say, onSubmit, guard, termsText} from "../../assets/js/app.js";
+<script type="module">import {$, call, say, onSubmit, guard, termsText, rows, cafeId} from "../../assets/js/app.js";
 let code = "";
-guard(["staff"], async () => {});
+async function loadHistory() {
+  const d = await call("history", {cafeId});
+  rows("#history", d.redemptions.map(r => [new Date(r.at).toLocaleString("en-IN"), r.name, r.percent + "%", "Rs " + r.billAmount, "Rs " + r.discountAmount, "Rs " + r.finalAmount]));
+}
+guard(["staff"], loadHistory);
 $("#verify input").addEventListener("input", () => { $("#redeem").hidden = true; });
 onSubmit("#visit", async (d, form) => {
   const r = await call("recordVisit", d); form.reset();
@@ -34,6 +39,7 @@ onSubmit("#redeem", async (d, form) => {
   const r = await call("redeemCoupon", {code, amount: d.amount});
   form.reset(); form.hidden = true; $("#verify").reset();
   say("Redeemed. Discount Rs " + r.discountAmount + ". Collect Rs " + r.finalAmount);
+  loadHistory().catch(() => {}); // the redemption already succeeded
 });</script>
 </body>
 </html>

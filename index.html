@@ -8,8 +8,10 @@
 </head>
 <body>
 <main>
-<h1>ETD CafeOS</h1>
+<header class="hero"><h1>ETD CafeOS</h1>
 <p>Loyalty coupons for cafes. Customers scan a QR code, register, and get a welcome discount that staff redeem at the counter.</p>
+<a class="button" href="#join">Bring it to your cafe</a></header>
+<section><h2>How it works</h2><ol><li>The customer scans the QR code on the table.</li><li>They register and get a welcome coupon.</li><li>Staff check the code and redeem it on the bill.</li><li>The cafe sees who comes back.</li></ol></section>
 <section><h2>Problem it solves</h2><p>First-time visitors often leave with no reason to return and no record that they came.</p></section>
 <div class="plans"><section><h2>Trial Plan</h2><p>Installation &#8377;5,000, then &#8377;2,000 a month. Up to 2 staff accounts.</p>
 <p>QR registration, customer database, welcome coupon, staff verification, redemption history. 30-day loyalty coupon.</p></section>
@@ -17,8 +19,15 @@
 <p>Everything in Trial, plus birthday coupons, returning customer percentage and customer of the week, month and year. Mini-games link after registration. In development: birthday wishes on WhatsApp.</p></section>
 </div>
 <section><h2>WhatsApp messages (in development)</h2><p>Charged separately: &#8377;1 = 5 credits, one message = 10 credits.</p></section>
-<section><h2>Want to bring ETD CafeOS to your cafe? Contact us.</h2><p id="contact"></p></section>
+<section id="join"><h2>Want to bring ETD CafeOS to your cafe? Contact us.</h2><p id="contact"></p></section>
 </main>
-<script type="module">import {CONTACT} from "./assets/js/config.js"; document.querySelector("#contact").textContent = CONTACT;</script>
+<script type="module">import {CONTACT} from "./assets/js/config.js";
+const contact = document.querySelector("#contact");
+contact.textContent = CONTACT;
+try { // the number set by the Super Admin, when the backend is reachable
+  const {call} = await import("./assets/js/app.js");
+  const info = await call("publicInfo");
+  if (info.contact) contact.textContent = info.contact;
+} catch {}</script>
 </body>
 </html>
