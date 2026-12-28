@@ -35,4 +35,13 @@ test("concurrent operations", {timeout: 120000}, async () => {
   assert.equal(wins(off), 3, "deductions: " + JSON.stringify(off));
   await parallel(5, () => call("updateCafe", {cafeId, creditChange: 50, requestId: `dup-${run}-0000000000`}, boss));
   assert.equal(ok(await call("cafeOverview", {cafeId}, boss)).cafe.credits, 60);
+
+  // Make one customer due (emulator-only direct write), then run the job five times at once.
+  const view = ok(await call("cafeOverview", {cafeId}, boss));
+  const patched = await fetch(`http://127.0.0.1:8080/v1/projects/${P}/databases/(default)/documents/cafes/${cafeId}/customers/${view.customers[0].id}?updateMask.fieldPaths=nextLoyaltyAt`,
+    {method: "PATCH", headers: {"content-type": "application/json", authorization: "Bearer owner"}, body: JSON.stringify({fields: {nextLoyaltyAt: {integerValue: "1"}}})});
+  assert(patched.ok);
+  await parallel(5, () => call("runLoyalty", {}, boss));
+  const after = ok(await call("cafeOverview", {cafeId}, boss));
+  assert.equal(after.coupons.filter(c => c.type === "loyalty").length, 1, "one loyalty coupon per due date");
 });

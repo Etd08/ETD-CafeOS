@@ -16,17 +16,20 @@
 <label><input type="checkbox" name="consent">I agree to receive promotional WhatsApp messages, including loyalty offers and birthday coupons from this cafe. I can opt out at any time.</label>
 <button>Get my coupon</button></form>
 <section id="coupon" hidden><h2 id="percent"></h2><p>Show this code to the staff:</p><p class="code" id="code"></p><p id="until"></p><p id="terms"></p></section>
+<p id="next" hidden></p>
 </main>
 <script type="module">import {$, call, say, onSubmit, cafeId, termsText} from "../assets/js/app.js";
-const key = "coupon:" + cafeId;
+const key = "coupon:" + cafeId, meKey = "me:" + cafeId;
+const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 function show(c) {
   $("#register").hidden = true; $("#coupon").hidden = false;
   $("#percent").textContent = c.percent + "% off"; $("#code").textContent = c.code; $("#terms").textContent = termsText(c.terms);
   $("#until").textContent = "Valid until " + new Date(c.expiresAt).toLocaleString("en-IN");
 }
 onSubmit("#register", async d => {
-  const coupon = await call("registerCustomer", {...d, consent: d.consent === "on", cafeId});
-  try { localStorage.setItem(key, JSON.stringify(coupon)); } catch {}
+  const {token, customerId, ...coupon} = await call("registerCustomer", {...d, consent: d.consent === "on", cafeId});
+  write(key, coupon); write(meKey, {token, customerId});
   show(coupon);
 });
 try {
@@ -34,8 +37,16 @@ try {
   $("#name").textContent = info.active ? info.name : "Unavailable";
   if (!info.active) say("This cafe page is not available right now.", true);
   else {
-    let saved; try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
-    if (saved?.expiresAt > Date.now()) show(saved); else $("#register").hidden = false;
+    const me = read(meKey), saved = read(key);
+    if (me) {
+      const mine = await call("myCoupons", {cafeId, ...me});
+      if (mine.coupons.length) show(mine.coupons.sort((x, y) => x.expiresAt - y.expiresAt)[0]);
+      else {
+        $("#next").hidden = false;
+        $("#next").textContent = "No active coupon right now." + (mine.nextLoyaltyAt > Date.now() ? " Your next one is due on " + new Date(mine.nextLoyaltyAt).toLocaleDateString("en-IN") + ". Open this page on this phone to see it." : " Check again soon.");
+      }
+    } else if (saved?.expiresAt > Date.now()) show(saved);
+    else $("#register").hidden = false;
   }
 } catch (error) { $("#name").textContent = "Unavailable"; say(error.message, true); }</script>
 </body>

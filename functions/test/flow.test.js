@@ -12,10 +12,10 @@ function doc(path) {
 function col(path, filters = []) {
   const get = async () => {
     const list = [...docs.keys()].filter(k => k.startsWith(path + "/") && !k.slice(path.length + 1).includes("/"))
-      .filter(k => filters.every(([f, v]) => docs.get(k)[f] === v)).map(snapOf);
+      .filter(k => filters.every(([f, op, v]) => op === "<=" ? docs.get(k)[f] <= v : docs.get(k)[f] === v)).map(snapOf);
     return {docs: list, size: list.length};
   };
-  const q = {get, doc: id => doc(`${path}/${id || "id" + ++n}`), where: (f, _, v) => col(path, [...filters, [f, v]]),
+  const q = {get, doc: id => doc(`${path}/${id || "id" + ++n}`), where: (f, op, v) => col(path, [...filters, [f, op, v]]),
     orderBy: () => q, limit: () => q, count: () => ({get: async () => { const s = await get(); return {data: () => ({count: s.size})}; }})};
   return q;
 }
@@ -109,6 +109,34 @@ test("coupon limits: roles, validation, fixed at issue", async () => {
   await no(as("redeemCoupon", {code: c.code, amount: 150}, "sets@t.in"), "invalid-argument");
   const r = await as("redeemCoupon", {code: c.code, amount: 500}, "sets@t.in"); // old terms still apply
   assert(r.discountAmount <= 1);
+});
+
+test("30-day coupon: once per due date, private to its owner", async () => {
+  await run("createCafe", {cafeId: "loop-cafe", name: "L", plan: "trial", expiresOn: "2099-01-01", email: "l@t.in", password: "password1234"}, boss);
+  const reg = await run("registerCustomer", {cafeId: "loop-cafe", name: "A", phone: "9000000088", dob: "2000-01-01"});
+  const me = {cafeId: "loop-cafe", customerId: reg.customerId, token: reg.token};
+  const loyalty = () => [...docs].filter(([k, v]) => k.startsWith("cafes/loop-cafe/coupons/") && v.type === "loyalty");
+  await run("runLoyalty", {}, boss);
+  assert.equal(loyalty().length, 0, "not due yet");
+  const path = "cafes/loop-cafe/customers/" + reg.customerId;
+  const makeDue = () => docs.set(path, {...docs.get(path), nextLoyaltyAt: Date.now() - 1000});
+  makeDue();
+  await run("updateCafe", {cafeId: "loop-cafe", suspended: true}, boss);
+  await run("runLoyalty", {}, boss);
+  assert.equal(loyalty().length, 0, "suspended cafe");
+  await run("updateCafe", {cafeId: "loop-cafe", suspended: false}, boss);
+  await Promise.all([run("runLoyalty", {}, boss), run("runLoyalty", {}, boss)]);
+  assert.equal(loyalty().length, 1);
+  const [, coupon] = loyalty()[0];
+  assert([5, 7, 10, 15].includes(coupon.percent));
+  assert.equal(coupon.expiresAt - coupon.createdAt, 48 * 3600000);
+  assert((await run("myCoupons", me)).coupons.some(c => c.type === "loyalty"));
+  await no(run("myCoupons", {...me, token: "0".repeat(48)}), "permission-denied");
+  await no(run("myCoupons", {...me, cafeId: "tea-cafe"}), "permission-denied");
+  await no(as("runLoyalty", {}, "l@t.in"), "permission-denied");
+  const view = await as("dashboard", {}, "l@t.in");
+  assert.equal(view.loyalty.length, 1);
+  assert.equal(view.customers[0].tokenHash, undefined);
 });
 
 test("shared Wi-Fi: 40 customers can register; one number cannot hammer", async () => {
