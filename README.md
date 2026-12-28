@@ -36,3 +36,10 @@ App Check, MFA, backups, edit/delete cafe, the blueprint's extra sub-routes.
 - Audit logs cannot be written by browsers, but a project owner can edit them. Failed attempts are not logged.
 - Add a Firestore TTL policy on rateLimits.expireAt to delete old counters.
 - Real concurrency test: `cd functions && npm run test:emulator` (never run yet).
+
+## Milestone 2
+- Password change and reset (on the emulator the reset link is printed in the emulator terminal).
+  Password changes happen in Firebase Auth and are not in the audit log. No forced change on first login.
+- Coupon limits (minimum bill, maximum discount), fixed on each coupon when issued.
+- Customer QR code with PNG download (assets/js/vendor/qrcode.js, qrcode-generator, MIT licence).
+- ETD_08 style theme.

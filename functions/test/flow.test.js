@@ -96,6 +96,21 @@ test("removed staff is blocked even with an old token; actions are audited", asy
   assert.equal(actions.filter(a => a === "addCredits").length, 1);
 });
 
+test("coupon limits: roles, validation, fixed at issue", async () => {
+  await run("createCafe", {cafeId: "set-cafe", name: "S", plan: "trial", expiresOn: "2099-01-01", email: "set@t.in", password: "password1234"}, boss);
+  await as("createStaff", {email: "sets@t.in", password: "password1234"}, "set@t.in");
+  await no(as("updateSettings", {minBill: 100}, "sets@t.in"), "permission-denied");
+  await no(as("updateSettings", {minBill: -1}, "set@t.in"), "invalid-argument");
+  await as("updateSettings", {cafeId: "tea-cafe", minBill: 200, maxDiscount: 1}, "set@t.in"); // other cafeId is ignored
+  assert.equal(docs.get("cafes/tea-cafe").settings.minBill, undefined);
+  const c = await run("registerCustomer", {cafeId: "set-cafe", name: "A", phone: "9000000077", dob: "2000-01-01"});
+  assert.deepEqual(c.terms, {minBill: 200, maxDiscount: 1});
+  await as("updateSettings", {minBill: 900}, "set@t.in");
+  await no(as("redeemCoupon", {code: c.code, amount: 150}, "sets@t.in"), "invalid-argument");
+  const r = await as("redeemCoupon", {code: c.code, amount: 500}, "sets@t.in"); // old terms still apply
+  assert(r.discountAmount <= 1);
+});
+
 test("shared Wi-Fi: 40 customers can register; one number cannot hammer", async () => {
   await run("createCafe", {cafeId: "wifi-cafe", name: "W", plan: "trial", expiresOn: "2099-01-01", email: "w@t.in", password: "password1234"}, boss);
   const reg = i => run("registerCustomer", {cafeId: "wifi-cafe", name: "A", phone: "9" + String(100000000 + i), dob: "2000-01-01"});

@@ -1,15 +1,28 @@
-:root{--bg:#07060f;--panel:#14111f;--line:#2b2545;--text:#f1effa;--soft:#a9a3c2;--accent:#6d4aff}
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Orbitron:wght@600;700&display=swap");
+:root{--bg:#090b12;--text:#f4f3ff;--muted:#999bb2;--glass:rgba(255,255,255,.055);--line:rgba(255,255,255,.12);--accent:#b7a5ff;--on-accent:#100d20;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;background:radial-gradient(circle at top,#1a1140,var(--bg) 60%) fixed;color:var(--text);font:16px/1.5 Inter,system-ui,sans-serif}
-main{max-width:720px;margin:auto;padding:24px 16px}
-h1,h2{font-family:Orbitron,Inter,system-ui,sans-serif;line-height:1.2}
-section,form{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin:0 0 16px}
-section form{padding:0;border:0;margin:0}
-label{display:block;margin:0 0 12px;color:var(--soft)}
-input,select{display:block;width:100%;min-height:44px;margin-top:4px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
-input[type=checkbox]{display:inline;width:20px;min-height:20px;margin-right:8px;vertical-align:middle}
-button,.button{display:inline-block;min-height:44px;padding:10px 20px;border:0;border-radius:10px;background:var(--accent);color:#fff;font:inherit;cursor:pointer;text-decoration:none}
-button:disabled{opacity:.5}:focus-visible{outline:2px solid #8fb4ff;outline-offset:2px}
-.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+body{margin:0;min-height:100vh;background:radial-gradient(60% 45% at 15% 0,rgba(109,74,255,.28),transparent),radial-gradient(50% 40% at 90% 15%,rgba(46,92,200,.2),transparent),var(--bg);background-attachment:fixed;color:var(--text);font:16px/1.55 Inter,system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:24px 16px 48px}
+h1,h2{font-family:Orbitron,Inter,system-ui,sans-serif;line-height:1.25;overflow-wrap:anywhere}
+h1{font-size:clamp(1.5rem,6vw,2.2rem)}h2{font-size:1.1rem;margin-top:0}
+section,form,details{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:20px;margin:0 0 16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+section form,details form{padding:0;border:0;margin:0;background:none;backdrop-filter:none}
+summary{cursor:pointer;min-height:28px}details[open] summary{margin-bottom:12px}
+label{display:block;margin:0 0 12px;color:var(--muted)}
+input,select{display:block;width:100%;min-height:46px;margin-top:4px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--text);font:inherit}
+select option{background:var(--bg)}
+input[type=checkbox]{display:inline;width:20px;min-height:20px;margin:0 8px 0 0;vertical-align:middle;accent-color:var(--accent)}
+button,.button{display:inline-block;min-height:44px;padding:10px 20px;border:1px solid transparent;border-radius:12px;background:var(--accent);color:var(--on-accent);font:600 1rem Inter,system-ui,sans-serif;cursor:pointer;text-decoration:none;transition:transform .15s,filter .15s}
+button:hover{filter:brightness(1.08)}button:active{transform:scale(.98)}button:disabled{opacity:.5;cursor:default}
+button.link{display:block;background:none;color:var(--accent);padding:8px 0;margin-top:4px}
+table button{background:var(--glass);border-color:var(--line);color:var(--text)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.95rem}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
 #msg{min-height:24px;color:#8fe3b0}#msg.bad{color:#ff8a9b}
-.code{font:700 28px/1.3 monospace;letter-spacing:3px}
+.code{font:700 28px/1.3 monospace;letter-spacing:3px;color:var(--accent)}
+.wrap{overflow-wrap:anywhere;color:var(--muted)}
+#qr{display:block;width:min(260px,100%);height:auto;border-radius:12px}
+.plans{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-bottom:16px}.plans section{margin:0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+#logout{margin-bottom:16px}#staff td{white-space:normal;overflow-wrap:anywhere}
+#staff button{white-space:nowrap;padding:10px 14px}

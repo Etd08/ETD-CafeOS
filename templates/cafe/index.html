@@ -15,13 +15,13 @@
 <label>Date of birth<input name="dob" type="date" required></label>
 <label><input type="checkbox" name="consent">I agree to receive promotional WhatsApp messages, including loyalty offers and birthday coupons from this cafe. I can opt out at any time.</label>
 <button>Get my coupon</button></form>
-<section id="coupon" hidden><h2 id="percent"></h2><p>Show this code to the staff:</p><p class="code" id="code"></p><p id="until"></p></section>
+<section id="coupon" hidden><h2 id="percent"></h2><p>Show this code to the staff:</p><p class="code" id="code"></p><p id="until"></p><p id="terms"></p></section>
 </main>
-<script type="module">import {$, call, say, onSubmit, cafeId} from "../assets/js/app.js";
+<script type="module">import {$, call, say, onSubmit, cafeId, termsText} from "../assets/js/app.js";
 const key = "coupon:" + cafeId;
 function show(c) {
   $("#register").hidden = true; $("#coupon").hidden = false;
-  $("#percent").textContent = c.percent + "% off"; $("#code").textContent = c.code;
+  $("#percent").textContent = c.percent + "% off"; $("#code").textContent = c.code; $("#terms").textContent = termsText(c.terms);
   $("#until").textContent = "Valid until " + new Date(c.expiresAt).toLocaleString("en-IN");
 }
 onSubmit("#register", async d => {
