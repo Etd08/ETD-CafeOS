@@ -185,6 +185,11 @@ test("visits once a day; analytics and leaderboard", async () => {
   assert.deepEqual(await as("analytics", {}, "v@t.in"), {available: false});
 });
 
+test("games link only for main plan", async () => {
+  assert.equal((await run("cafeInfo", {cafeId: "bday-main"})).games, true);
+  assert.equal((await run("cafeInfo", {cafeId: "bday-trial"})).games, false);
+});
+
 test("shared Wi-Fi: 40 customers can register; one number cannot hammer", async () => {
   await run("createCafe", {cafeId: "wifi-cafe", name: "W", plan: "trial", expiresOn: "2099-01-01", email: "w@t.in", password: "password1234"}, boss);
   const reg = i => run("registerCustomer", {cafeId: "wifi-cafe", name: "A", phone: "9" + String(100000000 + i), dob: "2000-01-01"});

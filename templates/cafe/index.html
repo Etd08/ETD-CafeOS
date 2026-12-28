@@ -17,10 +17,13 @@
 <button>Get my coupon</button></form>
 <section id="coupon" hidden><h2 id="percent"></h2><p>Show this code to the staff:</p><p class="code" id="code"></p><p id="until"></p><p id="terms"></p></section>
 <p id="next" hidden></p>
+<p id="games" hidden><a class="button" href="https://etd08.github.io/ETD_08/">Play games</a></p>
 <section id="board" hidden><h2>Top visitors</h2><div id="leaders"></div></section>
 </main>
 <script type="module">import {$, call, say, onSubmit, cafeId, termsText, showLeaders} from "../assets/js/app.js";
 const key = "coupon:" + cafeId, meKey = "me:" + cafeId;
+let gamesAllowed = false; // Main plan, shown only after registration
+const showGames = () => { $("#games").hidden = !gamesAllowed; };
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 function show(c) {
@@ -31,11 +34,12 @@ function show(c) {
 onSubmit("#register", async d => {
   const {token, customerId, ...coupon} = await call("registerCustomer", {...d, consent: d.consent === "on", cafeId});
   write(key, coupon); write(meKey, {token, customerId});
-  show(coupon);
+  show(coupon); showGames();
 });
 try {
   const info = await call("cafeInfo", {cafeId});
   $("#name").textContent = info.active ? info.name : "Unavailable";
+  gamesAllowed = !!info.games;
   if (!info.active) say("This cafe page is not available right now.", true);
   else {
     const me = read(meKey), saved = read(key);
@@ -56,6 +60,7 @@ try {
       }
     } else if (!me && saved?.expiresAt > Date.now()) show(saved);
     else $("#register").hidden = false;
+    if ($("#register").hidden) showGames();
   }
 } catch (error) { $("#name").textContent = "Unavailable"; say(error.message, true); }
 // Extra section: if it fails, registration and coupons must still work.
