@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cafe Admin</title>
+<script src="../../assets/js/theme.js"></script>
 <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
-<body>
+<body class="wide">
 <main>
 <h1>Cafe Admin</h1><p id="msg" role="status"></p>
 <form id="login" hidden><label>Email<input name="email" type="email" required autocomplete="username"></label>
@@ -15,26 +16,26 @@
 <div id="panel" hidden>
 <nav id="tabs" class="tabs" aria-label="Sections"></nav>
 <section data-tab="Overview"><h2 id="name"></h2><div id="stats" class="stats"></div></section>
-<section data-tab="Returning" id="analytics" hidden><h2>Returning customers</h2><p id="returning"></p><div id="leaders"></div></section>
-<section data-tab="Offers"><h2>Active 30-day and birthday coupons</h2><p>No message is sent automatically. Message only customers marked "Yes".</p>
+<section data-tab="Overview" id="analytics" hidden><h2>Returning customers</h2><p id="returning"></p><div id="leaders"></div></section>
+<section data-tab="Coupons"><h2>Active 30-day and birthday coupons</h2><p>No message is sent automatically. Message only customers marked "Yes".</p>
 <div class="scroll"><table><thead><tr><th>Type</th><th>Name</th><th>Phone</th><th>Code</th><th>Off</th><th>Valid until</th><th>Consent</th></tr></thead><tbody id="automatic"></tbody></table></div></section>
-<section data-tab="Redemptions"><h2>Last 50 redemptions</h2><div class="scroll"><table><thead><tr><th>When</th><th>Customer</th><th>Off</th><th>Bill</th><th>Discount</th><th>Collected</th><th>Staff</th></tr></thead><tbody id="history"></tbody></table></div></section>
-<section><h2>Credit history</h2><div class="scroll"><table><thead><tr><th>When</th><th>Change</th><th>Balance</th><th>Reason</th></tr></thead><tbody id="credits"></tbody></table></div></section>
+<section data-tab="Coupons"><h2>Last 50 redemptions</h2><div class="scroll"><table><thead><tr><th>When</th><th>Customer</th><th>Off</th><th>Bill</th><th>Discount</th><th>Collected</th><th>Staff</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<section data-tab="Messages"><h2>Credit history</h2><div class="scroll"><table><thead><tr><th>When</th><th>Change</th><th>Balance</th><th>Reason</th></tr></thead><tbody id="credits"></tbody></table></div></section>
 <section data-tab="Messages"><h2>WhatsApp messages</h2><p>Not connected. On local testing only, messages are simulated (mock) and credits are deducted.</p>
 <div class="scroll"><table><thead><tr><th>When</th><th>Customer</th><th>Type</th><th>Status</th><th>Credits</th></tr></thead><tbody id="messages"></tbody></table></div></section>
-<section data-tab="Branding"><h2>Branding</h2><form id="branding"><label>Colour<input name="accent" type="color" value="#b7a5ff"></label>
+<section data-tab="Setup"><h2>Branding</h2><form id="branding"><label>Colour<input name="accent" type="color" value="#a996ff"></label>
 <label>Tagline<input name="tagline" maxlength="80"></label><label>Logo (PNG, JPG or WebP)<input name="file" type="file" accept="image/png,image/jpeg,image/webp"></label>
 <label><input type="checkbox" name="removeLogo">Remove logo</label><img id="logo" class="logo" alt="Current logo" hidden><br><button>Save branding</button></form></section>
-<section data-tab="Limits"><h2>Coupon limits</h2><p>0 means no limit. Changes apply to new coupons only.</p>
+<section data-tab="Coupons"><h2>Coupon limits</h2><p>0 means no limit. Changes apply to new coupons only.</p>
 <form id="settings"><label>Minimum bill (&#8377;)<input name="minBill" type="number" min="0" max="100000" step="1" required inputmode="numeric"></label>
 <label>Maximum discount (&#8377;)<input name="maxDiscount" type="number" min="0" max="100000" step="1" required inputmode="numeric"></label><button>Save limits</button></form></section>
-<section data-tab="QR"><h2>Customer QR code</h2><p>Print this and keep it on the tables.</p><canvas id="qr" role="img" aria-label="QR code for the customer page"></canvas>
+<section data-tab="Setup"><h2>Customer QR code</h2><p>Print this and keep it on the tables.</p><canvas id="qr" role="img" aria-label="QR code for the customer page"></canvas>
 <p id="qr-url" class="wrap"></p><p id="qr-warning" hidden>This address only works on this computer. Download the QR from the live website before printing.</p>
 <button id="qr-download" type="button">Download PNG</button></section>
-<section data-tab="Staff"><h2>Staff</h2><div class="scroll"><table><tbody id="staff"></tbody></table></div>
+<section data-tab="Team"><h2>Staff</h2><div class="scroll"><table><tbody id="staff"></tbody></table></div>
 <form id="add"><label>Staff email<input name="email" type="email" required></label><label>Temporary password (10+ characters)<input name="password" type="password" minlength="10" required autocomplete="new-password"></label><button>Add staff</button></form></section>
 <section data-tab="Customers"><h2>Latest 100 customers</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Phone</th><th>Birth date</th><th>WhatsApp consent</th></tr></thead><tbody id="customers"></tbody></table></div></section>
-<section id="one" hidden><h2 id="one-name"></h2><p id="one-visits"></p><div class="scroll"><table><thead><tr><th>Issued</th><th>Type</th><th>Off</th><th>Code</th><th>Status</th></tr></thead><tbody id="one-coupons"></tbody></table></div></section></div>
+<section id="one" data-tab="Customers" hidden><h2 id="one-name"></h2><p id="one-visits"></p><div class="scroll"><table><thead><tr><th>Issued</th><th>Type</th><th>Off</th><th>Code</th><th>Status</th></tr></thead><tbody id="one-coupons"></tbody></table></div></section></div>
 </main>
 <script src="../../assets/js/vendor/qrcode.js"></script>
 <script type="module">import {$, call, say, onSubmit, guard, rows, cafeId, showLeaders, tiles, sectionNav, applyBrand} from "../../assets/js/app.js";
@@ -77,7 +78,7 @@ async function load() {
   tiles("#stats", [["Plan", d.cafe.plan], ["Valid until", new Date(d.cafe.expiresAt).toLocaleDateString("en-IN")], ["Credits", d.cafe.credits], ["Coupons redeemed", d.redeemed]]);
   const brand = d.cafe.branding || {};
   applyBrand(brand);
-  $("#branding").accent.value = brand.accent || "#b7a5ff"; $("#branding").tagline.value = brand.tagline || "";
+  $("#branding").accent.value = brand.accent || "#a996ff"; $("#branding").tagline.value = brand.tagline || "";
   $("#logo").hidden = !brand.logo; if (brand.logo) $("#logo").src = brand.logo;
   for (const key of ["minBill", "maxDiscount"]) $("#settings")[key].value = d.cafe.settings?.[key] || 0;
   drawQr();

@@ -87,34 +87,50 @@ export const cafeId = parts.at(-1) || "";
 
 // Table rows built with textContent, so customer input can never run as HTML.
 export function rows(target, items) {
-  $(target).replaceChildren(...items.map(cells => {
+  const body = $(target);
+  body.replaceChildren(...items.map(cells => {
     const tr = document.createElement("tr");
     for (const cell of cells) { const td = document.createElement("td"); td.append(cell); tr.append(td); }
     return tr;
   }));
+  if (!items.length) {
+    const tr = document.createElement("tr"), td = document.createElement("td");
+    td.className = "empty"; td.colSpan = body.parentElement.querySelectorAll("thead th").length || 1;
+    td.textContent = "Nothing here yet"; tr.append(td); body.append(tr);
+  }
 }
 
-// Customer of the Week, Month and Year as three short lists.
+// Top visitors table with a week / month / year switch.
 export function showLeaders(target, data) {
-  $(target).replaceChildren(...[["week", "This week"], ["month", "This month"], ["year", "This year"]].flatMap(([key, title]) => {
-    const heading = document.createElement("h3"); heading.textContent = title;
-    const list = document.createElement("ol");
-    for (const c of data[key]) { const li = document.createElement("li"); li.textContent = `${c.name} - ${c.visits} visit${c.visits > 1 ? "s" : ""}`; list.append(li); }
-    if (!data[key].length) { const li = document.createElement("li"); li.textContent = "No visits yet"; list.append(li); }
-    return [heading, list];
-  }));
+  const box = $(target), previous = box.querySelector("select")?.value || "week";
+  box.innerHTML = `<div class="board-head"><h2>Top visitors</h2><select aria-label="Period"><option value="week">This week</option><option value="month">This month</option><option value="year">This year</option></select></div>
+<table class="board"><thead><tr><th>Rank</th><th>Name</th><th>Visits</th></tr></thead><tbody></tbody></table>`;
+  const select = box.querySelector("select"), body = box.querySelector("tbody");
+  const draw = () => {
+    body.replaceChildren(...data[select.value].map((c, i) => {
+      const tr = document.createElement("tr");
+      for (const value of [i + 1, c.name, c.visits]) { const td = document.createElement("td"); td.textContent = value; tr.append(td); }
+      return tr;
+    }));
+    if (!data[select.value].length) body.innerHTML = '<tr><td class="empty" colspan="3">No visits yet</td></tr>';
+  };
+  select.value = previous; select.onchange = draw; draw();
 }
 
 // Cafe colour and logo. Button text switches to dark or light so it stays readable.
 export function applyBrand(branding = {}) {
   if (!/^#[0-9a-f]{6}$/i.test(branding.accent || "")) return;
   const light = c => { const [r, g, b] = c.map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-  let rgb = [1, 3, 5].map(i => parseInt(branding.accent.slice(i, i + 2), 16));
-  // The page is dark, so a dark cafe colour is lightened until it can be read as text.
-  while (light(rgb) < 0.25) rgb = rgb.map(v => Math.ceil(v + (255 - v) * 0.1));
-  const dark = light(rgb) > 0.18;
-  document.documentElement.style.setProperty("--accent", `rgb(${rgb.join(",")})`);
-  document.documentElement.style.setProperty("--on-accent", dark ? "#100d20" : "#ffffff");
+  const base = [1, 3, 5].map(i => parseInt(branding.accent.slice(i, i + 2), 16));
+  // Lighten for the dark theme and darken for the light theme until the colour reads as text.
+  let d = base, l = base;
+  while (light(d) < 0.25) d = d.map(v => Math.ceil(v + (255 - v) * 0.1));
+  while (light(l) > 0.16) l = l.map(v => Math.floor(v * 0.9));
+  const style = document.documentElement.style;
+  for (const [name, rgb] of [["d", d], ["l", l]]) {
+    style.setProperty("--brand-" + name, `rgb(${rgb.join(",")})`);
+    style.setProperty("--on-brand-" + name, light(rgb) > 0.18 ? "#14102b" : "#ffffff");
+  }
 }
 export function tiles(target, items) {
   $(target).replaceChildren(...items.map(([label, value]) => {
@@ -122,12 +138,19 @@ export function tiles(target, items) {
     big.textContent = value; small.textContent = label; box.append(big, small); return box;
   }));
 }
-// Jump buttons for long dashboards, built from the section headings.
+// Tabs for the dashboards: sections that share a data-tab name are shown together.
 export function sectionNav(target) {
-  $(target).replaceChildren(...[...document.querySelectorAll("#panel [data-tab]")].filter(s => !s.hidden).map(section => {
+  const sections = [...document.querySelectorAll("#panel [data-tab]")];
+  const names = [...new Set(sections.map(s => s.dataset.tab))];
+  const open = name => {
+    $(target).dataset.active = name;
+    for (const s of sections) s.classList.toggle("off", s.dataset.tab !== name);
+    for (const b of $(target).children) b.setAttribute("aria-pressed", b.textContent === name);
+  };
+  $(target).replaceChildren(...names.map(name => {
     const button = document.createElement("button");
-    button.type = "button"; button.textContent = section.dataset.tab;
-    button.onclick = () => section.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+    button.type = "button"; button.textContent = name; button.onclick = () => open(name);
     return button;
   }));
+  open($(target).dataset.active || names[0]);
 }

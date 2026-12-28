@@ -261,3 +261,17 @@ test("shared Wi-Fi: 40 customers can register; one number cannot hammer", async 
   for (let i = 0; i < 4; i++) await no(reg(0), "already-exists");
   await no(reg(0), "resource-exhausted");
 });
+
+test("cafe accent at creation, and past coupons for the customer", async () => {
+  const base = {cafeId: "tint-cafe", name: "T", plan: "trial", expiresOn: "2099-01-01", email: "tint@t.in", password: "password1234"};
+  await no(run("createCafe", {...base, accent: "blue"}, boss), "invalid-argument");
+  await run("createCafe", {...base, accent: "#0a7d55"}, boss);
+  assert.equal((await run("cafeInfo", {cafeId: "tint-cafe"})).branding.accent, "#0a7d55");
+  const c = await run("registerCustomer", {cafeId: "tint-cafe", name: "A", phone: "9000000091", dob: "2000-01-01"});
+  const me = {cafeId: "tint-cafe", customerId: c.customerId, token: c.token};
+  const path = "cafes/tint-cafe/coupons/" + c.code;
+  docs.set(path, {...docs.get(path), status: "redeemed", redeemedAt: 5});
+  const mine = await run("myCoupons", me);
+  assert.equal(mine.coupons.length, 0);
+  assert.deepEqual(mine.past.map(p => [p.code, p.status, p.redeemedAt]), [[c.code, "redeemed", 5]]);
+});

@@ -86,7 +86,9 @@ exports.createCafe = onCall(async request => {
   if (!L.PLANS[d.plan]) fail("invalid-argument", "Plan must be trial or main");
   const expiresAt = Date.parse(d.expiresOn + "T23:59:59+05:30");
   if (!(expiresAt > Date.now())) fail("invalid-argument", "Expiry date must be in the future");
-  try { await cafeRef(cafeId).create({name, plan: d.plan, expiresAt, suspended: false, credits: 0, settings: {}, createdAt: Date.now()}); }
+  const accent = String(d.accent || "");
+  if (accent && !/^#[0-9a-fA-F]{6}$/.test(accent)) fail("invalid-argument", "Choose a valid colour");
+  try { await cafeRef(cafeId).create({name, plan: d.plan, expiresAt, branding: {accent, tagline: "", logo: ""}, suspended: false, credits: 0, settings: {}, createdAt: Date.now()}); }
   catch { fail("already-exists", "Cafe ID already exists"); }
   let admin;
   try { admin = await newAccount(d, {role: "cafeAdmin", cafeId}); }
@@ -386,10 +388,12 @@ exports.myCoupons = onCall(async request => {
   const customer = (await cafeRef(cafeId).collection("customers").doc(customerId).get()).data();
   if (!customer || customer.tokenHash !== sha(token)) fail("permission-denied", "Not allowed");
   const snap = await cafeRef(cafeId).collection("coupons").where("customerId", "==", customerId).get();
-  const coupons = snap.docs.map(doc => ({code: doc.id, ...doc.data()}))
-    .filter(c => c.status === "active" && c.expiresAt > Date.now())
-    .map(c => ({code: c.code, type: c.type, percent: c.percent, expiresAt: c.expiresAt, terms: c.terms || {}}));
-  return {coupons, nextLoyaltyAt: customer.nextLoyaltyAt || null, consent: !!customer.consent, optedOut: !!customer.optedOut};
+  const all = snap.docs.map(doc => ({code: doc.id, ...doc.data()}));
+  const usable = c => c.status === "active" && c.expiresAt > Date.now();
+  const coupons = all.filter(usable).map(c => ({code: c.code, type: c.type, percent: c.percent, expiresAt: c.expiresAt, terms: c.terms || {}}));
+  const past = all.filter(c => !usable(c)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 20)
+    .map(c => ({code: c.code, percent: c.percent, status: c.status === "redeemed" ? "redeemed" : "expired", expiresAt: c.expiresAt, redeemedAt: c.redeemedAt || null}));
+  return {coupons, past, nextLoyaltyAt: customer.nextLoyaltyAt || null, consent: !!customer.consent, optedOut: !!customer.optedOut};
 });
 
 const visitRef = (cafeId, customerId, at) => cafeRef(cafeId).collection("visits").doc(`${customerId}_${L.periods(at).day}`);
