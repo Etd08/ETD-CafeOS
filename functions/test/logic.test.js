@@ -21,3 +21,12 @@ test("loyalty discount distribution", () => {
   for (let i = 0; i < n; i++) c[L.loyaltyDiscount()]++;
   for (const [percent, share] of [[5,.5],[7,.25],[10,.2],[15,.05]]) assert(Math.abs(c[percent]/n - share) < 0.01);
 });
+test("birthday odds and leap day", () => {
+  const n = 100000, c = {20: 0, 22: 0, 25: 0};
+  for (let i = 0; i < n; i++) c[L.birthdayDiscount()]++;
+  for (const [percent, share] of [[20,.5],[22,.3],[25,.2]]) assert(Math.abs(c[percent]/n - share) < 0.01);
+  const on = d => L.birthdaysToday(Date.parse(d + "T10:00:00+05:30")).days;
+  assert.deepEqual(on("2027-02-28"), ["02-28", "02-29"]);
+  assert.deepEqual(on("2028-02-28"), ["02-28"]);
+  assert.deepEqual(L.birthdaysToday(Date.parse("2026-12-31T19:00:00Z")), {year: 2027, days: ["01-01"]});
+});

@@ -14,8 +14,8 @@
 <button id="logout" hidden>Log out</button>
 <div id="panel" hidden>
 <section><h2 id="name"></h2><p id="stats"></p></section>
-<section><h2>Active 30-day coupons</h2><p>No message is sent automatically. Message only customers marked "Yes".</p>
-<div class="scroll"><table><thead><tr><th>Name</th><th>Phone</th><th>Code</th><th>Off</th><th>Valid until</th><th>Consent</th></tr></thead><tbody id="loyalty"></tbody></table></div></section>
+<section><h2>Active 30-day and birthday coupons</h2><p>No message is sent automatically. Message only customers marked "Yes".</p>
+<div class="scroll"><table><thead><tr><th>Type</th><th>Name</th><th>Phone</th><th>Code</th><th>Off</th><th>Valid until</th><th>Consent</th></tr></thead><tbody id="automatic"></tbody></table></div></section>
 <section><h2>Coupon limits</h2><p>0 means no limit. Changes apply to new coupons only.</p>
 <form id="settings"><label>Minimum bill (&#8377;)<input name="minBill" type="number" min="0" max="100000" step="1" required inputmode="numeric"></label>
 <label>Maximum discount (&#8377;)<input name="maxDiscount" type="number" min="0" max="100000" step="1" required inputmode="numeric"></label><button>Save limits</button></form></section>
@@ -50,7 +50,7 @@ async function load() {
   $("#stats").textContent = `Plan: ${d.cafe.plan} | Valid until ${new Date(d.cafe.expiresAt).toLocaleDateString("en-IN")} | Credits: ${d.cafe.credits} | Coupons redeemed: ${d.redeemed}`;
   for (const key of ["minBill", "maxDiscount"]) $("#settings")[key].value = d.cafe.settings?.[key] || 0;
   drawQr();
-  rows("#loyalty", d.loyalty.map(c => [c.name, c.phone || "", c.code, c.percent + "%", new Date(c.expiresAt).toLocaleString("en-IN"), c.consent ? "Yes" : "No"]));
+  rows("#automatic", d.automatic.map(c => [c.type === "birthday" ? "Birthday" : "30-day", c.name, c.phone || "", c.code, c.percent + "%", new Date(c.expiresAt).toLocaleString("en-IN"), c.consent ? "Yes" : "No"]));
   rows("#staff", d.staff.map(s => {
     const button = document.createElement("button"); button.textContent = "Remove";
     button.onclick = async () => {

@@ -51,3 +51,9 @@ Going live: follow `docs/GO-LIVE.md`.
   register; Cafe Admin sees active ones with phone and consent. Clearing browser data loses that access.
 - Customers registered before this change get no loyalty coupon (they have no due date).
 - Local test: Emulator UI (port 4000) > Firestore > a customer > set nextLoyaltyAt to 1 > press the button.
+
+## Birthday coupon
+- Main plan only. 20/22/25% at 50/30/20 odds, valid 48 hours, once per calendar year, issued by the same daily job.
+- 29 February is celebrated on 28 February in other years. No automatic WhatsApp message.
+- Known loophole: the birth date is self-declared, so someone can register with today's or a near date to get it.
+- A customer who registers on their birthday after the 10:00 job does not get it unless the job is run again that day.

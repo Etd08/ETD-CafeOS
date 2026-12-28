@@ -44,4 +44,11 @@ test("concurrent operations", {timeout: 120000}, async () => {
   await parallel(5, () => call("runLoyalty", {}, boss));
   const after = ok(await call("cafeOverview", {cafeId}, boss));
   assert.equal(after.coupons.filter(c => c.type === "loyalty").length, 1, "one loyalty coupon per due date");
+
+  ok(await call("updateCafe", {cafeId, plan: "main"}, boss));
+  const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(5, 10);
+  ok(await call("registerCustomer", {cafeId, name: "B", phone: "9111111111", dob: "2000-" + today}));
+  await parallel(5, () => call("runLoyalty", {}, boss));
+  const born = ok(await call("cafeOverview", {cafeId}, boss)).coupons.filter(c => c.type === "birthday");
+  assert.equal(born.length, 1, "one birthday coupon per year");
 });

@@ -135,8 +135,25 @@ test("30-day coupon: once per due date, private to its owner", async () => {
   await no(run("myCoupons", {...me, cafeId: "tea-cafe"}), "permission-denied");
   await no(as("runLoyalty", {}, "l@t.in"), "permission-denied");
   const view = await as("dashboard", {}, "l@t.in");
-  assert.equal(view.loyalty.length, 1);
+  assert.equal(view.automatic.length, 1);
   assert.equal(view.customers[0].tokenHash, undefined);
+});
+
+test("birthday coupon: main plan only, once a year", async () => {
+  const today = require("../logic").birthdaysToday(Date.now()).days[0];
+  const make = async (cafeId, plan, phone) => {
+    await run("createCafe", {cafeId, name: "B", plan, expiresOn: "2099-01-01", email: cafeId + "@t.in", password: "password1234"}, boss);
+    return run("registerCustomer", {cafeId, name: "A", phone, dob: "2000-" + today});
+  };
+  const main = await make("bday-main", "main", "9000000091");
+  await make("bday-trial", "trial", "9000000092");
+  const count = cafe => [...docs].filter(([k, v]) => k.startsWith(`cafes/${cafe}/coupons/`) && v.type === "birthday").length;
+  await Promise.all([run("runLoyalty", {}, boss), run("runLoyalty", {}, boss)]);
+  await run("runLoyalty", {}, boss);
+  assert.equal(count("bday-main"), 1);
+  assert.equal(count("bday-trial"), 0);
+  const mine = await run("myCoupons", {cafeId: "bday-main", customerId: main.customerId, token: main.token});
+  assert([20, 22, 25].includes(mine.coupons.find(c => c.type === "birthday").percent));
 });
 
 test("shared Wi-Fi: 40 customers can register; one number cannot hammer", async () => {
