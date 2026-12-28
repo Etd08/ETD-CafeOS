@@ -21,6 +21,22 @@ function loyaltyDiscount(rand = randomInt) {
   }
   throw new Error("Invalid probability table");
 }
+const BIRTHDAY = [[50,20],[30,22],[20,25]];
+function birthdayDiscount(rand = randomInt) {
+  let roll = rand(0, 100);
+  for (const [weight, percent] of BIRTHDAY) {
+    if (roll < weight) return percent;
+    roll -= weight;
+  }
+  throw new Error("Invalid probability table");
+}
+// Which stored "MM-DD" birthdays are celebrated today (IST). 29 Feb is celebrated on 28 Feb in other years.
+function birthdaysToday(now) {
+  const today = new Date(now + 5.5 * HOUR).toISOString();
+  const year = Number(today.slice(0, 4)), md = today.slice(5, 10);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return {year, days: md === "02-28" && !leap ? [md, "02-29"] : [md]};
+}
 function normalisePhone(input) {
   const digits = String(input || "").replace(/[\s\-+()]/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
   return /^[6-9]\d{9}$/.test(digits) ? digits : null;
@@ -45,4 +61,4 @@ function bill(amount, percent, settings = {}) {
   if (settings.maxDiscount) off = Math.min(off, settings.maxDiscount * 100);
   return {billAmount: paise/100, discountAmount: off/100, finalAmount: (paise-off)/100};
 }
-module.exports = {HOUR, PLANS, welcomeDiscount, loyaltyDiscount, normalisePhone, ageOn, isActive, bill};
+module.exports = {HOUR, PLANS, welcomeDiscount, loyaltyDiscount, birthdayDiscount, birthdaysToday, normalisePhone, ageOn, isActive, bill};

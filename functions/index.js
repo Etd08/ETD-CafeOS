@@ -202,14 +202,14 @@ exports.dashboard = onCall(async request => {
     ref.collection("coupons").where("status", "==", "redeemed").count().get()
   ]);
   const list = snap => snap.docs.map(doc => ({id: doc.id, ...doc.data()}));
-  const active = await ref.collection("coupons").where("type", "==", "loyalty").where("status", "==", "active").get();
-  const loyalty = await Promise.all(list(active).filter(c => c.expiresAt > Date.now()).map(async c => {
+  const active = await Promise.all(["loyalty", "birthday"].map(type => ref.collection("coupons").where("type", "==", type).where("status", "==", "active").get()));
+  const automatic = await Promise.all(active.flatMap(list).filter(c => c.expiresAt > Date.now()).map(async c => {
     const customer = (await ref.collection("customers").doc(c.customerId).get()).data();
-    return {code: c.id, name: c.customerName, percent: c.percent, expiresAt: c.expiresAt, phone: customer?.phone, consent: !!customer?.consent && !customer?.optedOut};
+    return {code: c.id, type: c.type, name: c.customerName, percent: c.percent, expiresAt: c.expiresAt, phone: customer?.phone, consent: !!customer?.consent && !customer?.optedOut};
   }));
   // Login token hashes never leave the server.
   const safe = list(customers).map(({tokenHash, ...rest}) => rest);
-  return {cafe: cafe.data(), customers: safe, staff: list(staff), redeemed: redemptions.data().count, loyalty};
+  return {cafe: cafe.data(), customers: safe, staff: list(staff), redeemed: redemptions.data().count, automatic};
 });
 
 exports.cafeOverview = onCall(async request => {
@@ -284,7 +284,7 @@ exports.registerCustomer = onCall(async request => {
     if ((await tx.get(phoneRef)).exists) fail("already-exists", "This number is already registered at this cafe");
     tx.create(phoneRef, {customerId: customer.id});
     tx.create(customer, {name, phone, dob: d.dob, createdAt: now, consent, consentAt: consent ? now : null, optedOut: false,
-      tokenHash: sha(token), nextLoyaltyAt: now + CYCLE});
+      tokenHash: sha(token), nextLoyaltyAt: now + CYCLE, birthday: d.dob.slice(5)});
     tx.create(ref.collection("coupons").doc(code), coupon);
     audit(tx, {uid: "public", role: "customer"}, "issueWelcomeCoupon", cafeId, {customerId: customer.id, percent: coupon.percent});
   });
@@ -311,6 +311,26 @@ async function issueLoyalty(cafeId, customerId) {
     return true;
   });
 }
+// Main plan only. lastBirthdayYear is checked and written in one transaction: one coupon per year.
+async function issueBirthday(cafeId, customerId) {
+  const ref = cafeRef(cafeId);
+  const customerRef = ref.collection("customers").doc(customerId);
+  const code = randomBytes(5).toString("hex").toUpperCase();
+  return db.runTransaction(async tx => {
+    const cafe = (await tx.get(cafeRef(cafeId))).data();
+    const customer = (await tx.get(customerRef)).data();
+    const now = Date.now();
+    const {year, days} = L.birthdaysToday(now);
+    if (!L.isActive(cafe, now) || cafe.plan !== "main" || !customer || !days.includes(customer.birthday) || customer.lastBirthdayYear >= year) return false;
+    const percent = L.birthdayDiscount();
+    tx.create(ref.collection("coupons").doc(code), {type: "birthday", customerId, customerName: customer.name,
+      phoneLast4: customer.phone.slice(-4), percent, createdAt: now, expiresAt: now + 48 * L.HOUR, status: "active",
+      terms: {minBill: cafe.settings?.minBill || 0, maxDiscount: cafe.settings?.maxDiscount || 0}, messageStatus: "not_sent"});
+    tx.update(customerRef, {lastBirthdayYear: year});
+    audit(tx, {uid: "system", role: "system"}, "issueBirthdayCoupon", cafeId, {customerId, percent});
+    return true;
+  });
+}
 async function issueDueCoupons() {
   const cafes = await db.collection("cafes").get();
   let issued = 0, failed = 0;
@@ -325,6 +345,14 @@ async function issueDueCoupons() {
       }
       issued += progress;
       if (due.docs.length < 200 || !progress) break;
+    }
+    if (cafe.data().plan !== "main") continue;
+    for (const day of L.birthdaysToday(Date.now()).days) {
+      const born = await cafeRef(cafe.id).collection("customers").where("birthday", "==", day).get();
+      for (const customer of born.docs) {
+        try { if (await issueBirthday(cafe.id, customer.id)) issued++; }
+        catch (error) { failed++; console.error("birthday", cafe.id, customer.id, error.message); }
+      }
     }
   }
   return {issued, failed};

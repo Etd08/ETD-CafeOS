@@ -24,7 +24,7 @@ const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { 
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 function show(c) {
   $("#register").hidden = true; $("#coupon").hidden = false;
-  $("#percent").textContent = c.percent + "% off"; $("#code").textContent = c.code; $("#terms").textContent = termsText(c.terms);
+  $("#percent").textContent = (c.type === "birthday" ? "Happy birthday! " : "") + c.percent + "% off"; $("#code").textContent = c.code; $("#terms").textContent = termsText(c.terms);
   $("#until").textContent = "Valid until " + new Date(c.expiresAt).toLocaleString("en-IN");
 }
 onSubmit("#register", async d => {
@@ -38,14 +38,22 @@ try {
   if (!info.active) say("This cafe page is not available right now.", true);
   else {
     const me = read(meKey), saved = read(key);
+    let mine = null;
     if (me) {
-      const mine = await call("myCoupons", {cafeId, ...me});
-      if (mine.coupons.length) show(mine.coupons.sort((x, y) => x.expiresAt - y.expiresAt)[0]);
+      try { mine = await call("myCoupons", {cafeId, ...me}); }
+      catch (error) {
+        if (error.code !== "functions/permission-denied") throw error;
+        // Saved details no longer match any customer here: forget them and start again.
+        try { localStorage.removeItem(meKey); localStorage.removeItem(key); } catch {}
+      }
+    }
+    if (mine) {
+      if (mine.coupons.length) show(mine.coupons.sort((x, y) => y.percent - x.percent)[0]);
       else {
         $("#next").hidden = false;
         $("#next").textContent = "No active coupon right now." + (mine.nextLoyaltyAt > Date.now() ? " Your next one is due on " + new Date(mine.nextLoyaltyAt).toLocaleDateString("en-IN") + ". Open this page on this phone to see it." : " Check again soon.");
       }
-    } else if (saved?.expiresAt > Date.now()) show(saved);
+    } else if (!me && saved?.expiresAt > Date.now()) show(saved);
     else $("#register").hidden = false;
   }
 } catch (error) { $("#name").textContent = "Unavailable"; say(error.message, true); }</script>
