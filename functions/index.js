@@ -110,6 +110,7 @@ exports.updateCafe = onCall(async request => {
   const cafeId = slugOf(d.cafeId);
   const change = {};
   if (d.plan !== undefined) { if (!L.PLANS[d.plan]) fail("invalid-argument", "Bad plan"); change.plan = d.plan; }
+  if (d.name) change.name = text(d.name, "Cafe name");
   if (d.suspended !== undefined) change.suspended = d.suspended === true;
   if (d.expiresOn) {
     change.expiresAt = Date.parse(d.expiresOn + "T23:59:59+05:30");
@@ -493,4 +494,27 @@ exports.analytics = onCall(async request => {
   const total = customers.data().count;
   const returning = [...perCustomer.values()].filter(n => n > 1).length;
   return {available: true, total, returning, percent: total ? Math.round(returning * 1000 / total) / 10 : 0, ...await leaders(cafeId, visits)};
+});
+
+// Staff see only their own redemptions. Cafe Admin and Super Admin see all, plus credit history. No phone numbers.
+exports.history = onCall(async request => {
+  const user = need(request, "staff", "cafeAdmin", "superAdmin");
+  const cafeId = ownCafe(user, request.data?.cafeId);
+  if (user.role !== "superAdmin") await needActiveMember(user, cafeId);
+  const ref = cafeRef(cafeId);
+  const staffOnly = user.role === "staff";
+  if (staffOnly) await liveCafe(cafeId);
+  const query = staffOnly ? ref.collection("coupons").where("redeemedBy", "==", user.uid) : ref.collection("coupons");
+  const [redeemed, staff, credits] = await Promise.all([
+    query.orderBy("redeemedAt", "desc").limit(50).get(), // only redeemed coupons have redeemedAt
+    staffOnly ? null : ref.collection("staff").get(),
+    staffOnly ? null : ref.collection("creditTransactions").orderBy("at", "desc").limit(50).get()
+  ]);
+  const emails = new Map(staff?.docs.map(doc => [doc.id, doc.data().email]));
+  return {
+    redemptions: redeemed.docs.map(doc => doc.data()).map(c => ({at: c.redeemedAt, name: c.customerName, type: c.type, percent: c.percent,
+      billAmount: c.billAmount, discountAmount: c.discountAmount, finalAmount: c.finalAmount,
+      ...(staffOnly ? {} : {staff: emails.get(c.redeemedBy) || "Removed staff"})})),
+    credits: staffOnly ? [] : credits.docs.map(doc => ({at: doc.data().at, amount: doc.data().amount, balance: doc.data().balance}))
+  };
 });

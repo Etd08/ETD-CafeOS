@@ -1,1 +1,1 @@
-{"indexes":[{"collectionGroup":"auditLogs","queryScope":"COLLECTION","fields":[{"fieldPath":"cafeId","order":"ASCENDING"},{"fieldPath":"at","order":"DESCENDING"}]}],"fieldOverrides":[]}
+{"indexes":[{"collectionGroup":"coupons","queryScope":"COLLECTION","fields":[{"fieldPath":"redeemedBy","order":"ASCENDING"},{"fieldPath":"redeemedAt","order":"DESCENDING"}]},{"collectionGroup":"auditLogs","queryScope":"COLLECTION","fields":[{"fieldPath":"cafeId","order":"ASCENDING"},{"fieldPath":"at","order":"DESCENDING"}]}],"fieldOverrides":[]}

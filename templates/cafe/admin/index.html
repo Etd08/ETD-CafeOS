@@ -17,6 +17,8 @@
 <section id="analytics" hidden><h2>Returning customers</h2><p id="returning"></p><div id="leaders"></div></section>
 <section><h2>Active 30-day and birthday coupons</h2><p>No message is sent automatically. Message only customers marked "Yes".</p>
 <div class="scroll"><table><thead><tr><th>Type</th><th>Name</th><th>Phone</th><th>Code</th><th>Off</th><th>Valid until</th><th>Consent</th></tr></thead><tbody id="automatic"></tbody></table></div></section>
+<section><h2>Last 50 redemptions</h2><div class="scroll"><table><thead><tr><th>When</th><th>Customer</th><th>Off</th><th>Bill</th><th>Discount</th><th>Collected</th><th>Staff</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<section><h2>Credit history</h2><div class="scroll"><table><thead><tr><th>When</th><th>Change</th><th>Balance</th></tr></thead><tbody id="credits"></tbody></table></div></section>
 <section><h2>Coupon limits</h2><p>0 means no limit. Changes apply to new coupons only.</p>
 <form id="settings"><label>Minimum bill (&#8377;)<input name="minBill" type="number" min="0" max="100000" step="1" required inputmode="numeric"></label>
 <label>Maximum discount (&#8377;)<input name="maxDiscount" type="number" min="0" max="100000" step="1" required inputmode="numeric"></label><button>Save limits</button></form></section>
@@ -51,6 +53,10 @@ async function load() {
   $("#stats").textContent = `Plan: ${d.cafe.plan} | Valid until ${new Date(d.cafe.expiresAt).toLocaleDateString("en-IN")} | Credits: ${d.cafe.credits} | Coupons redeemed: ${d.redeemed}`;
   for (const key of ["minBill", "maxDiscount"]) $("#settings")[key].value = d.cafe.settings?.[key] || 0;
   drawQr();
+  const h = await call("history", {cafeId});
+  const when = ms => new Date(ms).toLocaleString("en-IN");
+  rows("#history", h.redemptions.map(r => [when(r.at), r.name, r.percent + "%", "Rs " + r.billAmount, "Rs " + r.discountAmount, "Rs " + r.finalAmount, r.staff]));
+  rows("#credits", h.credits.map(t => [when(t.at), t.amount, t.balance]));
   const stats = await call("analytics", {cafeId});
   $("#analytics").hidden = !stats.available;
   if (stats.available) {

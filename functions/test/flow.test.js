@@ -12,11 +12,11 @@ function doc(path) {
 function col(path, filters = []) {
   const get = async () => {
     const list = [...docs.keys()].filter(k => k.startsWith(path + "/") && !k.slice(path.length + 1).includes("/"))
-      .filter(k => filters.every(([f, op, v]) => op === "<=" ? docs.get(k)[f] <= v : op === ">=" ? docs.get(k)[f] >= v : docs.get(k)[f] === v)).map(snapOf);
+      .filter(k => filters.every(([f, op, v]) => op === "has" ? docs.get(k)[f] !== undefined : op === "<=" ? docs.get(k)[f] <= v : op === ">=" ? docs.get(k)[f] >= v : docs.get(k)[f] === v)).map(snapOf);
     return {docs: list, size: list.length};
   };
   const q = {get, doc: id => doc(`${path}/${id || "id" + ++n}`), where: (f, op, v) => col(path, [...filters, [f, op, v]]),
-    orderBy: () => q, limit: () => q, count: () => ({get: async () => { const s = await get(); return {data: () => ({count: s.size})}; }})};
+    orderBy: f => col(path, [...filters, [f, "has"]]), limit: () => q, count: () => ({get: async () => { const s = await get(); return {data: () => ({count: s.size})}; }})};
   return q;
 }
 const writer = () => ({set: (r, v) => docs.set(r.path, v), update: (r, v) => docs.set(r.path, {...docs.get(r.path), ...v}),
@@ -188,6 +188,22 @@ test("visits once a day; analytics and leaderboard", async () => {
 test("games link only for main plan", async () => {
   assert.equal((await run("cafeInfo", {cafeId: "bday-main"})).games, true);
   assert.equal((await run("cafeInfo", {cafeId: "bday-trial"})).games, false);
+});
+
+test("redemption history: own for staff, all for admin, no other cafe", async () => {
+  const mine = await as("history", {cafeId: "tea-cafe"}, "vs@t.in");
+  assert.equal(mine.redemptions.length, 1);
+  assert.equal(mine.redemptions[0].staff, undefined);
+  assert.deepEqual(mine.credits, []);
+  const all = await as("history", {cafeId: "milk-cafe"}, "v@t.in"); // other cafeId ignored
+  assert.equal(all.redemptions.length, 1);
+  assert.equal(all.redemptions[0].staff, "vs@t.in");
+  assert(!JSON.stringify(all).includes("9000000061"));
+  await as("createStaff", {email: "vs2@t.in", password: "password1234"}, "v@t.in");
+  assert.equal((await as("history", {}, "vs2@t.in")).redemptions.length, 0);
+  await no(run("history", {cafeId: "visit-cafe"}), "unauthenticated");
+  await run("updateCafe", {cafeId: "visit-cafe", name: "New Name"}, boss);
+  assert.equal(docs.get("cafes/visit-cafe").name, "New Name");
 });
 
 test("shared Wi-Fi: 40 customers can register; one number cannot hammer", async () => {

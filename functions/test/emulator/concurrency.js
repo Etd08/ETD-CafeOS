@@ -62,4 +62,5 @@ test("concurrent operations", {timeout: 120000}, async () => {
   const seen = await parallel(5, () => call("recordVisit", {phone: "9000000001"}, token));
   assert.equal(seen.map(ok).filter(r => r.counted).length, 1, "one visit per day");
   assert.equal(ok(await call("recordVisit", {phone: "9000000000"}, token)).counted, false, "redeeming already counted today");
+  assert.equal(ok(await call("history", {cafeId}, token)).redemptions.length, 1);
 });

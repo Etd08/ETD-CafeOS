@@ -26,6 +26,7 @@
 <label>Expires on<input name="expiresOn" type="date" required></label><label>Cafe Admin email<input name="email" type="email" required></label>
 <label>Temporary password<input name="password" type="password" minlength="10" required autocomplete="new-password"></label><button>Create cafe</button></form>
 <form id="update"><h2>Change cafe</h2><label>Cafe ID<input name="cafeId" required></label>
+<label>New name<input name="name" maxlength="60"></label>
 <label>New expiry date<input name="expiresOn" type="date"></label>
 <label>Plan<select name="plan"><option value="">No change</option><option value="trial">Trial</option><option value="main">Main</option></select></label>
 <label>Status<select name="status"><option value="">No change</option><option value="active">Active</option><option value="suspended">Suspended</option></select></label>
@@ -65,6 +66,7 @@ onSubmit("#loyalty", async () => { const r = await call("runLoyalty"); say(`Issu
 onSubmit("#create", async (d, form) => { await call("createCafe", d); form.reset(); await load(); say("Cafe created. Now run: node scripts/new-cafe.js " + d.cafeId); });
 onSubmit("#update", async (d, form) => {
   const change = {cafeId: d.cafeId, creditChange: Number(d.creditChange || 0)};
+  if (d.name.trim()) change.name = d.name;
   if (d.expiresOn) change.expiresOn = d.expiresOn;
   if (d.plan) change.plan = d.plan;
   if (d.status) change.suspended = d.status === "suspended";
