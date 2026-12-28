@@ -104,3 +104,30 @@ export function showLeaders(target, data) {
     return [heading, list];
   }));
 }
+
+// Cafe colour and logo. Button text switches to dark or light so it stays readable.
+export function applyBrand(branding = {}) {
+  if (!/^#[0-9a-f]{6}$/i.test(branding.accent || "")) return;
+  const light = c => { const [r, g, b] = c.map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  let rgb = [1, 3, 5].map(i => parseInt(branding.accent.slice(i, i + 2), 16));
+  // The page is dark, so a dark cafe colour is lightened until it can be read as text.
+  while (light(rgb) < 0.25) rgb = rgb.map(v => Math.ceil(v + (255 - v) * 0.1));
+  const dark = light(rgb) > 0.18;
+  document.documentElement.style.setProperty("--accent", `rgb(${rgb.join(",")})`);
+  document.documentElement.style.setProperty("--on-accent", dark ? "#100d20" : "#ffffff");
+}
+export function tiles(target, items) {
+  $(target).replaceChildren(...items.map(([label, value]) => {
+    const box = document.createElement("div"), big = document.createElement("strong"), small = document.createElement("span");
+    big.textContent = value; small.textContent = label; box.append(big, small); return box;
+  }));
+}
+// Jump buttons for long dashboards, built from the section headings.
+export function sectionNav(target) {
+  $(target).replaceChildren(...[...document.querySelectorAll("#panel [data-tab]")].filter(s => !s.hidden).map(section => {
+    const button = document.createElement("button");
+    button.type = "button"; button.textContent = section.dataset.tab;
+    button.onclick = () => section.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+    return button;
+  }));
+}

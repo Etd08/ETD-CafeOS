@@ -22,6 +22,7 @@ function col(path, filters = []) {
 const writer = () => ({set: (r, v) => docs.set(r.path, v), update: (r, v) => docs.set(r.path, {...docs.get(r.path), ...v}),
   delete: r => docs.delete(r.path), create: (r, v) => { if (docs.has(r.path)) throw new Error("exists"); docs.set(r.path, v); }, get: r => r.get(), commit: async () => {}});
 const db = {collection: c => col(c), batch: writer,
+  recursiveDelete: async r => { for (const k of [...docs.keys()]) if (k === r.path || k.startsWith(r.path + "/")) docs.delete(k); },
   runTransaction: fn => { const run = lock.then(() => fn(writer())); lock = run.catch(() => {}); return run; }};
 const auth = {createUser: async ({email}) => { const uid = "u" + ++n; users.set(uid, {email}); return {uid}; },
   setCustomUserClaims: async (uid, c) => { users.get(uid).claims = c; }, deleteUser: async uid => users.delete(uid)};
@@ -204,6 +205,53 @@ test("redemption history: own for staff, all for admin, no other cafe", async ()
   await no(run("history", {cafeId: "visit-cafe"}), "unauthenticated");
   await run("updateCafe", {cafeId: "visit-cafe", name: "New Name"}, boss);
   assert.equal(docs.get("cafes/visit-cafe").name, "New Name");
+});
+
+test("mock messages: consent, credits, opt out, never outside the emulator", async () => {
+  await run("createCafe", {cafeId: "msg-cafe", name: "M", plan: "main", expiresOn: "2099-01-01", email: "m@t.in", password: "password1234"}, boss);
+  await run("updateCafe", {cafeId: "msg-cafe", creditChange: 15, requestId: "request-msg-000001"}, boss);
+  const reg = (phone, consent) => run("registerCustomer", {cafeId: "msg-cafe", name: "A", phone, dob: "2000-01-01", consent});
+  const credits = () => docs.get("cafes/msg-cafe").credits;
+  await reg("9000000071", true);
+  assert.equal(credits(), 15, "live mode: nothing sent, nothing charged");
+  process.env.FUNCTIONS_EMULATOR = "true";
+  try {
+    await reg("9000000072", false); assert.equal(credits(), 15, "no consent");
+    const c = await reg("9000000073", true); assert.equal(credits(), 5);
+    await reg("9000000074", true); assert.equal(credits(), 5, "not enough credits, never negative");
+    const me = {cafeId: "msg-cafe", customerId: c.customerId, token: c.token};
+    await run("setConsent", {...me, allow: false});
+    await no(run("setConsent", {...me, token: "0".repeat(48), allow: true}), "permission-denied");
+    await run("updateCafe", {cafeId: "msg-cafe", creditChange: 100, requestId: "request-msg-000002"}, boss);
+    const p = "cafes/msg-cafe/customers/" + c.customerId; docs.set(p, {...docs.get(p), nextLoyaltyAt: 1});
+    await run("runLoyalty", {}, boss); assert.equal(credits(), 105, "opted out");
+    const view = await as("history", {}, "m@t.in");
+    assert.deepEqual(view.messages.map(m => m.status).sort(), ["mock_sent", "skipped_no_credits"]);
+  } finally { delete process.env.FUNCTIONS_EMULATOR; }
+});
+
+test("branding, customer history, platform settings, protected delete", async () => {
+  await no(as("updateBranding", {accent: "red"}, "m@t.in"), "invalid-argument");
+  await no(as("updateBranding", {logo: "data:image/svg+xml;base64,AAAA"}, "m@t.in"), "invalid-argument");
+  await as("updateBranding", {accent: "#112233", tagline: "Hi", logo: "data:image/png;base64,AAAA"}, "m@t.in");
+  await as("updateBranding", {accent: "#445566"}, "m@t.in");
+  assert.equal((await run("cafeInfo", {cafeId: "msg-cafe"})).branding.logo, "data:image/png;base64,AAAA");
+  const [path] = [...docs].find(([k]) => k.startsWith("cafes/msg-cafe/customers/"));
+  const id = path.split("/").pop();
+  assert.equal((await as("customerHistory", {customerId: id}, "m@t.in")).coupons.length >= 1, true);
+  await no(as("customerHistory", {customerId: id}, "v@t.in"), "not-found");
+  await no(as("platform", {}, "m@t.in"), "permission-denied");
+  await no(as("activity", {}, "m@t.in"), "permission-denied");
+  await run("platform", {messageCost: 20, contact: "Call us"}, boss);
+  assert.deepEqual(await run("publicInfo", {}), {contact: "Call us"});
+  await no(as("deleteCafe", {cafeId: "msg-cafe", confirm: "msg-cafe"}, "m@t.in"), "permission-denied");
+  await no(run("deleteCafe", {cafeId: "msg-cafe", confirm: "msg-cafe"}, boss), "failed-precondition");
+  await run("updateCafe", {cafeId: "msg-cafe", suspended: true}, boss);
+  await no(run("deleteCafe", {cafeId: "msg-cafe", confirm: "x"}, boss), "invalid-argument");
+  await run("deleteCafe", {cafeId: "msg-cafe", confirm: "msg-cafe"}, boss);
+  assert(![...docs.keys()].some(k => k.startsWith("cafes/msg-cafe")));
+  assert(![...users.values()].some(u => u.email === "m@t.in"));
+  assert(docs.has("cafes/visit-cafe"));
 });
 
 test("shared Wi-Fi: 40 customers can register; one number cannot hammer", async () => {

@@ -63,4 +63,15 @@ test("concurrent operations", {timeout: 120000}, async () => {
   assert.equal(seen.map(ok).filter(r => r.counted).length, 1, "one visit per day");
   assert.equal(ok(await call("recordVisit", {phone: "9000000000"}, token)).counted, false, "redeeming already counted today");
   assert.equal(ok(await call("history", {cafeId}, token)).redemptions.length, 1);
+
+  // Mock WhatsApp: many registrations at once must never push credits below zero.
+  const cost = ok(await call("platform", {}, boss)).messageCost;
+  const before = ok(await call("cafeOverview", {cafeId}, boss)).cafe.credits;
+  await parallel(8, i => call("registerCustomer", {cafeId, name: "M", phone: "933333333" + i, dob: "2000-01-01", consent: true}));
+  const end = ok(await call("cafeOverview", {cafeId}, boss));
+  assert.equal(end.cafe.credits, before - cost * Math.min(8, Math.floor(before / cost)), "credits after mock messages");
+
+  ok(await call("updateCafe", {cafeId, suspended: true}, boss));
+  ok(await call("deleteCafe", {cafeId, confirm: cafeId}, boss));
+  assert.equal((await call("cafeOverview", {cafeId}, boss)).error.status, "NOT_FOUND");
 });

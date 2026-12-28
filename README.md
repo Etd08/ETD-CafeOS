@@ -66,3 +66,11 @@ Going live: follow `docs/GO-LIVE.md`.
 - Staff are trusted to record only real visits; entries are in the audit log.
 - Analytics reads all visits of a cafe each time. Fine for a pilot, needs stored counters at larger scale.
 - `npm.cmd run test:emulator` runs the emulator test in one command.
+
+## Branding, history, settings, mock WhatsApp
+- Cafe Admin: colour, tagline, small logo (stored in Firestore), per-customer visit and coupon history.
+- Super Admin: platform settings (credits per message, website contact), all activity, delete a suspended cafe.
+  Deleting removes data and accounts permanently; audit logs stay. Delete the cafe's folder by hand.
+- WhatsApp is MOCK ONLY and works only on the emulator. Nothing is sent and nothing is charged on a live site.
+  Meta signup, templates, webhooks and real sending are not built.
+- Customers can stop or allow offers on the phone they registered with. There is no other opt-out route yet.

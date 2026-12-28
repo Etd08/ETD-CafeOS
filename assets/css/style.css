@@ -26,3 +26,13 @@ table button{background:var(--glass);border-color:var(--line);color:var(--text)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 #logout{margin-bottom:16px}#staff td{white-space:normal;overflow-wrap:anywhere}
 #staff button{white-space:nowrap;padding:10px 14px}
+.logo{display:block;max-width:96px;max-height:96px;border-radius:16px;margin-bottom:12px}
+.stats{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:12px}
+.stats div{border:1px solid var(--line);border-radius:14px;padding:12px;background:rgba(0,0,0,.25)}
+.stats strong{display:block;font:700 1.25rem Orbitron,Inter,system-ui,sans-serif;color:var(--accent);overflow-wrap:anywhere}.stats span{color:var(--muted);font-size:.85rem}
+.tabs{display:flex;gap:8px;overflow-x:auto;position:sticky;top:0;z-index:2;padding:8px 0;margin-bottom:8px;background:var(--bg)}
+.tabs button{flex:none;background:var(--glass);border-color:var(--line);color:var(--text);min-height:40px;padding:6px 14px}
+[data-tab],#one{scroll-margin-top:64px}
+.hero{padding:24px 0 16px}.hero p{font-size:1.1rem;color:var(--muted)}
+button.danger{background:#ff8a9b;color:#2a060c}
+input[type=color]{padding:4px;cursor:pointer}

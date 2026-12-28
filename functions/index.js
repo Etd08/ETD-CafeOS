@@ -220,19 +220,20 @@ exports.cafeOverview = onCall(async request => {
   const cafe = (await ref.get()).data();
   if (!cafe) fail("not-found", "Cafe not found");
   const latest = (query, field, limit = 100) => query.orderBy(field, "desc").limit(limit).get();
-  const [customers, coupons, staff, credits, logs] = await Promise.all([
+  const [customers, coupons, staff, credits, logs, messages] = await Promise.all([
     latest(ref.collection("customers"), "createdAt"),
     latest(ref.collection("coupons"), "createdAt"),
     ref.collection("staff").get(),
     latest(ref.collection("creditTransactions"), "at", 50),
-    latest(db.collection("auditLogs").where("cafeId", "==", cafeId), "at", 50)
+    latest(db.collection("auditLogs").where("cafeId", "==", cafeId), "at", 50),
+    latest(ref.collection("messages"), "at")
   ]);
   const list = snap => snap.docs.map(doc => ({id: doc.id, ...doc.data()}));
   // Viewing customer data is itself recorded.
   const batch = db.batch();
   audit(batch, user, "viewCafe", cafeId);
   await batch.commit();
-  return {cafe, customers: list(customers).map(({tokenHash, ...rest}) => rest), coupons: list(coupons), staff: list(staff), credits: list(credits), logs: list(logs)};
+  return {cafe, customers: list(customers).map(({tokenHash, ...rest}) => rest), coupons: list(coupons), staff: list(staff), credits: list(credits), logs: list(logs), messages: list(messages)};
 });
 
 exports.updateSettings = onCall(async request => {
@@ -256,7 +257,7 @@ exports.updateSettings = onCall(async request => {
 exports.cafeInfo = onCall(async request => {
   const snap = await cafeRef(slugOf(request.data?.cafeId)).get();
   if (!L.isActive(snap.data(), Date.now())) return {active: false};
-  return {active: true, name: snap.data().name, games: snap.data().plan === "main"};
+  return {active: true, name: snap.data().name, games: snap.data().plan === "main", branding: snap.data().branding || {}};
 });
 
 exports.registerCustomer = onCall(async request => {
@@ -289,6 +290,7 @@ exports.registerCustomer = onCall(async request => {
     tx.create(ref.collection("coupons").doc(code), coupon);
     audit(tx, {uid: "public", role: "customer"}, "issueWelcomeCoupon", cafeId, {customerId: customer.id, percent: coupon.percent});
   });
+  await notify(cafeId, customer.id, code, "welcome");
   return {code, percent: coupon.percent, expiresAt: coupon.expiresAt, terms: coupon.terms, customerId: customer.id, token};
 });
 
@@ -297,7 +299,7 @@ async function issueLoyalty(cafeId, customerId) {
   const ref = cafeRef(cafeId);
   const customerRef = ref.collection("customers").doc(customerId);
   const code = randomBytes(5).toString("hex").toUpperCase();
-  return db.runTransaction(async tx => {
+  const issued = await db.runTransaction(async tx => {
     const cafe = (await tx.get(cafeRef(cafeId))).data();
     const customer = (await tx.get(customerRef)).data();
     const now = Date.now();
@@ -311,13 +313,15 @@ async function issueLoyalty(cafeId, customerId) {
     audit(tx, {uid: "system", role: "system"}, "issueLoyaltyCoupon", cafeId, {customerId, percent});
     return true;
   });
+  if (issued) await notify(cafeId, customerId, code, "loyalty");
+  return issued;
 }
 // Main plan only. lastBirthdayYear is checked and written in one transaction: one coupon per year.
 async function issueBirthday(cafeId, customerId) {
   const ref = cafeRef(cafeId);
   const customerRef = ref.collection("customers").doc(customerId);
   const code = randomBytes(5).toString("hex").toUpperCase();
-  return db.runTransaction(async tx => {
+  const issued = await db.runTransaction(async tx => {
     const cafe = (await tx.get(cafeRef(cafeId))).data();
     const customer = (await tx.get(customerRef)).data();
     const now = Date.now();
@@ -333,6 +337,8 @@ async function issueBirthday(cafeId, customerId) {
     audit(tx, {uid: "system", role: "system"}, "issueBirthdayCoupon", cafeId, {customerId, percent});
     return true;
   });
+  if (issued) await notify(cafeId, customerId, code, "birthday");
+  return issued;
 }
 async function issueDueCoupons() {
   const cafes = await db.collection("cafes").get();
@@ -383,7 +389,7 @@ exports.myCoupons = onCall(async request => {
   const coupons = snap.docs.map(doc => ({code: doc.id, ...doc.data()}))
     .filter(c => c.status === "active" && c.expiresAt > Date.now())
     .map(c => ({code: c.code, type: c.type, percent: c.percent, expiresAt: c.expiresAt, terms: c.terms || {}}));
-  return {coupons, nextLoyaltyAt: customer.nextLoyaltyAt || null};
+  return {coupons, nextLoyaltyAt: customer.nextLoyaltyAt || null, consent: !!customer.consent, optedOut: !!customer.optedOut};
 });
 
 const visitRef = (cafeId, customerId, at) => cafeRef(cafeId).collection("visits").doc(`${customerId}_${L.periods(at).day}`);
@@ -515,6 +521,131 @@ exports.history = onCall(async request => {
     redemptions: redeemed.docs.map(doc => doc.data()).map(c => ({at: c.redeemedAt, name: c.customerName, type: c.type, percent: c.percent,
       billAmount: c.billAmount, discountAmount: c.discountAmount, finalAmount: c.finalAmount,
       ...(staffOnly ? {} : {staff: emails.get(c.redeemedBy) || "Removed staff"})})),
-    credits: staffOnly ? [] : credits.docs.map(doc => ({at: doc.data().at, amount: doc.data().amount, balance: doc.data().balance}))
+    credits: staffOnly ? [] : credits.docs.map(doc => ({at: doc.data().at, amount: doc.data().amount, balance: doc.data().balance, reason: doc.data().reason || "manual"})),
+    messages: staffOnly ? [] : (await ref.collection("messages").orderBy("at", "desc").limit(50).get()).docs.map(doc => doc.data())
+      .map(m => ({at: m.at, name: m.name, category: m.category, status: m.status, cost: m.cost}))
   };
 });
+
+const platformRef = () => db.collection("platformSettings").doc("main");
+const platformData = async () => ({messageCost: 10, contact: "", ...(await platformRef().get()).data()});
+
+// MOCK WhatsApp. It runs only on the local emulator, so a live cafe can never be charged for a message
+// that was not really sent. A real Meta provider will replace this check.
+async function notify(cafeId, customerId, couponId, category) {
+  if (process.env.FUNCTIONS_EMULATOR !== "true") return;
+  try {
+    const {messageCost} = await platformData();
+    const ref = cafeRef(cafeId);
+    await db.runTransaction(async tx => {
+      const cafe = (await tx.get(cafeRef(cafeId))).data();
+      const customer = (await tx.get(ref.collection("customers").doc(customerId))).data();
+      const message = ref.collection("messages").doc(couponId); // one message per coupon
+      if ((await tx.get(message)).exists) return;
+      if (!L.isActive(cafe, Date.now()) || !customer?.consent || customer.optedOut) return;
+      const record = {customerId, couponId, category, name: customer.name, at: Date.now(), provider: "mock"};
+      if (cafe.credits < messageCost) return tx.create(message, {...record, status: "skipped_no_credits", cost: 0});
+      const balance = cafe.credits - messageCost;
+      tx.create(message, {...record, status: "mock_sent", cost: messageCost});
+      tx.create(ref.collection("creditTransactions").doc("msg-" + couponId), {amount: -messageCost, balance, by: "system", reason: category + " message", at: Date.now()});
+      tx.update(cafeRef(cafeId), {credits: balance});
+      audit(tx, {uid: "system", role: "system"}, "sendMockMessage", cafeId, {couponId, cost: messageCost});
+    });
+  } catch (error) { console.error("message", cafeId, couponId, error.message); } // the coupon stays valid
+}
+
+// The customer can stop (or allow again) promotional messages from the same phone they registered on.
+exports.setConsent = onCall(async request => {
+  const cafeId = slugOf(request.data?.cafeId);
+  await rateLimit(`consent:${cafeId}:${request.rawRequest.ip}`, 30);
+  const customerId = String(request.data?.customerId || "");
+  const token = String(request.data?.token || "");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(customerId) || !/^[0-9a-f]{48}$/.test(token)) fail("permission-denied", "Not allowed");
+  const ref = cafeRef(cafeId).collection("customers").doc(customerId);
+  if ((await ref.get()).data()?.tokenHash !== sha(token)) fail("permission-denied", "Not allowed");
+  const allow = request.data.allow === true;
+  const batch = db.batch();
+  batch.update(ref, allow ? {consent: true, optedOut: false, consentAt: Date.now()} : {optedOut: true, optedOutAt: Date.now()});
+  audit(batch, {uid: "public", role: "customer"}, allow ? "consentGiven" : "optOut", cafeId, {customerId});
+  await batch.commit();
+  return {allow};
+});
+
+exports.updateBranding = onCall(async request => {
+  const user = need(request, "cafeAdmin", "superAdmin");
+  const cafeId = ownCafe(user, request.data?.cafeId);
+  if (user.role === "cafeAdmin") await needActiveMember(user, cafeId);
+  const d = request.data || {};
+  const accent = String(d.accent || "");
+  if (accent && !/^#[0-9a-fA-F]{6}$/.test(accent)) fail("invalid-argument", "Choose a valid colour");
+  const tagline = String(d.tagline || "").trim();
+  if (tagline.length > 80) fail("invalid-argument", "Tagline is too long (max 80 characters)");
+  const logo = d.logo === undefined ? undefined : String(d.logo);
+  // Only small raster images. SVG is refused because it can carry scripts.
+  if (logo && !(logo.length <= 150000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo))) fail("invalid-argument", "Logo must be a small PNG, JPG or WebP");
+  await db.runTransaction(async tx => {
+    const cafe = await txActiveCafe(tx, cafeId);
+    tx.update(cafeRef(cafeId), {branding: {accent, tagline, logo: logo === undefined ? cafe.branding?.logo || "" : logo}});
+    audit(tx, user, "changeBranding", cafeId, {accent, tagline, logoChanged: logo !== undefined});
+  });
+  return {ok: true};
+});
+
+exports.customerHistory = onCall(async request => {
+  const user = need(request, "cafeAdmin", "superAdmin");
+  const cafeId = ownCafe(user, request.data?.cafeId);
+  if (user.role === "cafeAdmin") await needActiveMember(user, cafeId);
+  const id = text(request.data?.customerId, "Customer", 128);
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) fail("invalid-argument", "Invalid customer");
+  const ref = cafeRef(cafeId);
+  const customer = (await ref.collection("customers").doc(id).get()).data();
+  if (!customer) fail("not-found", "Customer not found");
+  const [visits, coupons] = await Promise.all(["visits", "coupons"].map(name => ref.collection(name).where("customerId", "==", id).get()));
+  return {name: customer.name, visits: visits.docs.map(doc => doc.data().at).sort((a, b) => b - a),
+    coupons: coupons.docs.map(doc => ({code: doc.id, ...doc.data()})).sort((a, b) => b.createdAt - a.createdAt)
+      .map(c => ({code: c.code, type: c.type, percent: c.percent, createdAt: c.createdAt, expiresAt: c.expiresAt, status: c.status}))};
+});
+
+// Permanent. The cafe must be suspended first and its ID typed again.
+exports.deleteCafe = onCall(async request => {
+  const user = need(request, "superAdmin");
+  const cafeId = slugOf(request.data?.cafeId);
+  if (request.data?.confirm !== cafeId) fail("invalid-argument", "Type the cafe ID again to confirm");
+  const cafe = (await cafeRef(cafeId).get()).data();
+  if (!cafe) fail("not-found", "Cafe not found");
+  if (cafe.suspended !== true) fail("failed-precondition", "Suspend the cafe before deleting it");
+  const batch = db.batch();
+  audit(batch, user, "deleteCafe", cafeId, {name: cafe.name});
+  await batch.commit();
+  const members = await cafeRef(cafeId).collection("staff").get();
+  for (const member of members.docs) {
+    try { await getAuth().deleteUser(member.id); }
+    catch (error) { if (error.code !== "auth/user-not-found") throw error; }
+  }
+  await db.recursiveDelete(cafeRef(cafeId));
+  return {ok: true};
+});
+
+exports.activity = onCall(async request => {
+  need(request, "superAdmin");
+  const snap = await db.collection("auditLogs").orderBy("at", "desc").limit(50).get();
+  return snap.docs.map(doc => doc.data()).map(l => ({at: l.at, action: l.action, role: l.role, cafeId: l.cafeId}));
+});
+
+exports.platform = onCall(async request => {
+  const user = need(request, "superAdmin");
+  const d = request.data || {};
+  if (d.messageCost !== undefined || d.contact !== undefined) {
+    const messageCost = Number(d.messageCost);
+    if (!Number.isInteger(messageCost) || messageCost < 1 || messageCost > 1000) fail("invalid-argument", "Message cost must be 1 to 1000 credits");
+    const contact = String(d.contact || "").trim();
+    if (contact.length > 60) fail("invalid-argument", "Contact is too long");
+    const batch = db.batch();
+    batch.set(platformRef(), {messageCost, contact});
+    audit(batch, user, "changePlatformSettings", null, {messageCost, contact});
+    await batch.commit();
+  }
+  return platformData();
+});
+
+exports.publicInfo = onCall(async () => ({contact: (await platformData()).contact}));
