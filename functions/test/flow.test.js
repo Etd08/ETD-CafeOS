@@ -139,7 +139,7 @@ test("30-day coupon: once per due date, private to its owner", async () => {
   assert.equal(view.customers[0].tokenHash, undefined);
 });
 
-test("birthday coupon: main plan only, once a year", async () => {
+test("birthday coupon: main plan, 30 days old, once a year", async () => {
   const today = require("../logic").birthdaysToday(Date.now()).days[0];
   const make = async (cafeId, plan, phone) => {
     await run("createCafe", {cafeId, name: "B", plan, expiresOn: "2099-01-01", email: cafeId + "@t.in", password: "password1234"}, boss);
@@ -147,7 +147,12 @@ test("birthday coupon: main plan only, once a year", async () => {
   };
   const main = await make("bday-main", "main", "9000000091");
   await make("bday-trial", "trial", "9000000092");
+  const age = (cafe, id, days) => { const p = `cafes/${cafe}/customers/${id}`; docs.set(p, {...docs.get(p), createdAt: Date.now() - days * 24 * 3600000}); };
   const count = cafe => [...docs].filter(([k, v]) => k.startsWith(`cafes/${cafe}/coupons/`) && v.type === "birthday").length;
+  age("bday-main", main.customerId, 29);
+  await run("runLoyalty", {}, boss);
+  assert.equal(count("bday-main"), 0, "registered less than 30 days ago");
+  age("bday-main", main.customerId, 31);
   await Promise.all([run("runLoyalty", {}, boss), run("runLoyalty", {}, boss)]);
   await run("runLoyalty", {}, boss);
   assert.equal(count("bday-main"), 1);

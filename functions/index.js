@@ -322,6 +322,8 @@ async function issueBirthday(cafeId, customerId) {
     const now = Date.now();
     const {year, days} = L.birthdaysToday(now);
     if (!L.isActive(cafe, now) || cafe.plan !== "main" || !customer || !days.includes(customer.birthday) || customer.lastBirthdayYear >= year) return false;
+    // A birth date is self-declared, so only customers registered for 30 days or more qualify.
+    if (!(customer.createdAt <= now - CYCLE)) return false;
     const percent = L.birthdayDiscount();
     tx.create(ref.collection("coupons").doc(code), {type: "birthday", customerId, customerName: customer.name,
       phoneLast4: customer.phone.slice(-4), percent, createdAt: now, expiresAt: now + 48 * L.HOUR, status: "active",

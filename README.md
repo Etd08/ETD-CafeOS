@@ -55,5 +55,6 @@ Going live: follow `docs/GO-LIVE.md`.
 ## Birthday coupon
 - Main plan only. 20/22/25% at 50/30/20 odds, valid 48 hours, once per calendar year, issued by the same daily job.
 - 29 February is celebrated on 28 February in other years. No automatic WhatsApp message.
-- Known loophole: the birth date is self-declared, so someone can register with today's or a near date to get it.
+- Only customers registered at least 30 days earlier qualify, because the birth date is self-declared.
+- Local test: in the Emulator UI set the customer's createdAt to 1 (number), then run the job.
 - A customer who registers on their birthday after the 10:00 job does not get it unless the job is run again that day.
